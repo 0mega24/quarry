@@ -32,6 +32,9 @@ OpenTofu.
 - A guest is destroyed only when its name is in `quarry.retired`. `prevent_destroy` blocks
   replacement while the guest is in the data; `quarry plan` reads the saved plan and refuses any
   guest deletion not listed (OpenTofu's guard does not cover a resource removed from the config).
+- A guest image only seeds a new guest. After creation the inside belongs to deploy-rs (or a
+  similar tool): quarry ignores later image changes, so a NixOS config change never replaces a
+  guest. To re-seed, retire the guest and create it again.
 - Existing objects are adopted with import blocks; adoption must plan zero changes.
 - Node network changes never apply in the same run as guest changes (M3).
 - Provider settings come from the environment (`PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN`,

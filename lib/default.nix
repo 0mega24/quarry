@@ -10,10 +10,6 @@ let
       errors = import ./checks.nix { inherit lib; } cfg;
       tofu = import ./tofu.nix { inherit lib; } cfg;
     };
-in
-{
-  inherit evaluate;
-
   # The OpenTofu configuration, or an error that lists every problem in the data.
   plan =
     modules:
@@ -24,4 +20,12 @@ in
       result.tofu
     else
       throw "quarry: the data has errors:\n${lib.concatMapStrings (e: "  - ${e}\n") result.errors}";
+in
+{
+  inherit evaluate plan;
+
+  # The OpenTofu configuration as a file derivation. Building it builds every guest image it
+  # names, because the image paths are part of its text.
+  config = { pkgs, modules }: pkgs.writeText "main.tf.json" (builtins.toJSON (plan modules));
+
 }

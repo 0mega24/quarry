@@ -89,6 +89,29 @@ let
         default = [ ];
         description = "Network interfaces, in order.";
       };
+      mounts = mkOption {
+        type = types.attrsOf (
+          types.submodule {
+            options = {
+              storage = mkOption {
+                type = types.str;
+                description = "Proxmox storage ID for a new volume.";
+              };
+              sizeGiB = mkOption {
+                type = types.ints.positive;
+                description = "Volume size in GiB.";
+              };
+              backup = mkOption {
+                type = types.bool;
+                default = true;
+                description = "Include the volume in backups.";
+              };
+            };
+          }
+        );
+        default = { };
+        description = "Data volumes by absolute path inside the guest.";
+      };
       image = mkOption {
         type = types.str;
         description = "Path to a container template (a NixOS proxmox-lxc tarball).";

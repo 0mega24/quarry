@@ -16,6 +16,14 @@
     {
       lib = import ./lib { inherit (nixpkgs) lib; };
 
+      templates = {
+        walkthrough = {
+          path = ./examples/walkthrough;
+          description = "One NixOS container with a data volume, made by quarry, updated by deploy-rs";
+        };
+        default = self.templates.walkthrough;
+      };
+
       packages.${system} = {
         quarry = pkgs.writeShellApplication {
           name = "quarry";
