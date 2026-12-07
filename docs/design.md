@@ -8,7 +8,7 @@ provider, and runs plan and apply on it. Decisions: spec/decisions/. Tasks: bd (
 | Layer | In quarry | Through |
 |---|---|---|
 | Guests: LXC and VMs, disks, NICs, cloud-init, start order, pools, tags | yes | `container`, `vm` resources |
-| Guest images (NixOS `proxmox-lxc`, `proxmox`) | yes | `file` upload through the API |
+| Guest images (NixOS `proxmox-lxc` tarball; qcow2 from `quarry.nixosModules.proxmox-vm`) | yes | `file` upload through the API (`vztmpl`, `import`) |
 | Cluster: storage, SDN, users/roles/ACLs/tokens, firewall, HA, backup jobs, metrics | yes | cluster resources |
 | Node: bridges, bonds, VLANs, DNS, hosts, time, apt repos, ZFS disks, PCI mappings | yes; plan-only on a real cluster until proven on the testbed | node resources, `network_applier` |
 | Node OS outside the API (packages, kernel flags, `/etc`) | no | out of scope |
@@ -35,6 +35,10 @@ OpenTofu.
 - A guest image only seeds a new guest. After creation the inside belongs to deploy-rs (or a
   similar tool): quarry ignores later image changes, so a NixOS config change never replaces a
   guest. To re-seed, retire the guest and create it again.
+- `quarry plan` refuses to create a guest whose VMID is in use in the cluster. The provider
+  otherwise takes over the existing guest without an error.
+- A VM disk is copied from the uploaded qcow2 with `import_from` (API only, no SSH to the node).
+  Data volumes of a VM are more disks (`scsi1` and up, in path order); the guest's NixOS mounts them.
 - Existing objects are adopted with import blocks; adoption must plan zero changes.
 - Node network changes never apply in the same run as guest changes (M3).
 - Provider settings come from the environment (`PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN`,
@@ -46,4 +50,4 @@ OpenTofu.
 |---|---|---|
 | Schema checks | `tests/fixtures/bad/*.nix`, `make test` | each file names the error it must produce (`# expect: ...`) |
 | Generation | `tests/fixtures/good/*.nix` + `tests/golden/*.json`, `make test` | generated JSON equals the golden file (`UPDATE=1` rewrites it) |
-| End to end | `tests/e2e/`, `make e2e` on dev-02 | plan, apply, check, plan shows no change, retire, destroy on the testbed |
+| End to end | `tests/e2e/{lxc,vm}.sh`, `make e2e` on dev-02 | plan, apply, no takeover of a used VMID, check, plan shows no change, refused removal, retire, destroy on the testbed |
