@@ -47,6 +47,13 @@ fi
 echo "== 1. create"
 expect 2 plan ""
 "$quarry" apply
+echo "== 1b. a plan with no state may not take over the guest by its VMID"
+(
+  QUARRY_DIR=$(mktemp -d "$HOME/.cache/quarry-e2e.XXXXXX")
+  export QUARRY_DIR
+  expect 1 plan ""
+  rm -rf "$QUARRY_DIR"
+) || exit 1
 echo "== 2. it runs"
 [[ $(status) == running ]] || { echo "FAIL: container 201 is not running"; exit 1; }
 echo "== 3. a second plan has no change"

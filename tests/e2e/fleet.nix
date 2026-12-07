@@ -40,6 +40,10 @@ in
               }
             ];
             inherit image;
+            # A throwaway key (its private half was deleted). The newline is what readFile gives.
+            sshKeys = [
+              "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILJRdg2JawbTzonKgqkZbWJ1/x/f7q99e0zeezABed7X quarry-e2e\n"
+            ];
             tags = [ "quarry-e2e" ];
           };
         };

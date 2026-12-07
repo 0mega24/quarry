@@ -30,6 +30,10 @@ let
       // lib.optionalAttrs (n.gateway != null) { inherit (n) gateway; };
     }) g.nics;
 
+  # Proxmox stores keys without the newline that readFile of a .pub file keeps; an untrimmed key
+  # would show as a change in every plan.
+  sshKeys = g: map lib.trim g.sshKeys;
+
   # Blocks replacement while the guest is in the data; quarry plan guards removal.
   preventDestroy = name: !(lib.elem name cfg.retired);
 
@@ -71,7 +75,7 @@ let
       hostname = name;
       ip_config = ipConfig g;
     }
-    // lib.optionalAttrs (g.sshKeys != [ ]) { user_account.keys = g.sshKeys; };
+    // lib.optionalAttrs (g.sshKeys != [ ]) { user_account.keys = sshKeys g; };
     lifecycle = {
       prevent_destroy = preventDestroy name;
       ignore_changes = [ "operating_system" ];
@@ -136,7 +140,7 @@ let
     // lib.optionalAttrs (g.sshKeys != [ ]) {
       user_account = {
         username = "root";
-        keys = g.sshKeys;
+        keys = sshKeys g;
       };
     };
     lifecycle = {

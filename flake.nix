@@ -31,6 +31,7 @@
           runtimeInputs = [
             tofu
             pkgs.jq
+            pkgs.curl
           ];
           text = builtins.readFile ./cli/quarry.sh;
         };

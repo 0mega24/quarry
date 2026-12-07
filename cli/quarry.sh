@@ -3,7 +3,8 @@
 #   quarry apply                    apply the saved plan, only if the data did not change since
 # The working folder is $QUARRY_DIR (default .quarry): main.tf.json, state, the saved plan.
 # Provider settings come from PROXMOX_VE_ENDPOINT, PROXMOX_VE_API_TOKEN, PROXMOX_VE_INSECURE.
-# plan exits 0 when there is nothing to change, 2 when the saved plan has changes.
+# plan exits 0 when there is nothing to change, 2 when the saved plan has changes, 1 when it refuses
+# (a guest to destroy that is not retired, or a guest to create whose VMID is in use).
 
 dir=${QUARRY_DIR:-.quarry}
 usage() {
@@ -45,6 +46,26 @@ plan)
     rm -f "$dir/plan.bin"
     echo "quarry: refusing to destroy guests not in quarry.retired: $(echo "$refused" | tr '\n' ' ')" >&2
     exit 1
+  fi
+  # The provider takes over an existing guest when asked to create one with its VMID, instead of
+  # failing. So each VMID to create (not to replace) must be free in the cluster.
+  creating=$(tofu -chdir="$dir" show -json plan.bin | jq -r '
+    .resource_changes[]
+    | select(.type == "proxmox_virtual_environment_container" or .type == "proxmox_virtual_environment_vm")
+    | select(.change.actions == ["create"])
+    | .change.after.vm_id')
+  if [[ -n $creating ]]; then
+    : "${PROXMOX_VE_API_TOKEN:?quarry: PROXMOX_VE_API_TOKEN is needed to check that new VMIDs are free}"
+    insecure=()
+    [[ ${PROXMOX_VE_INSECURE:-false} == true ]] && insecure=(-k)
+    used=$(curl -fsS "${insecure[@]}" -H "Authorization: PVEAPIToken=$PROXMOX_VE_API_TOKEN" \
+      "${PROXMOX_VE_ENDPOINT%/}/api2/json/cluster/resources?type=vm" | jq -r '.data[].vmid')
+    taken=$(comm -12 <(sort -u <<<"$creating") <(sort -u <<<"$used"))
+    if [[ -n $taken ]]; then
+      rm -f "$dir/plan.bin"
+      echo "quarry: refusing to create guests with VMIDs already in use: $(tr '\n' ' ' <<<"$taken")" >&2
+      exit 1
+    fi
   fi
   sha256sum "$dir/main.tf.json" >"$dir/plan.sha256"
   exit 2

@@ -25,7 +25,8 @@
         }
       ];
       image = "/nix/store/00000000000000000000000000000000-nixos-disk-image/nixos.qcow2";
-      sshKeys = [ "ssh-ed25519 AAAAexample test" ];
+      # readFile of a .pub file ends in a newline; Proxmox stores the key without it.
+      sshKeys = [ "ssh-ed25519 AAAAexample test\n" ];
       tags = [ "web" ];
     };
   };
