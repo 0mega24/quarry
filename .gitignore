@@ -1,0 +1,8 @@
+/result
+/result-*
+/.direnv/
+# OpenTofu working files and state never go in git unencrypted (spec/decisions/0001).
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
