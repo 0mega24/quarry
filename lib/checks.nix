@@ -29,6 +29,12 @@ in
 lib.concatMap (
   g: lib.optional (!cfg.nodes ? ${g.node}) "guest ${g.name}: node ${g.node} is not in quarry.nodes"
 ) guests
+++ lib.concatMap (
+  g:
+  map (path: "guest ${g.name}: mount path ${path} must be absolute") (
+    lib.filter (path: !lib.hasPrefix "/" path) (lib.attrNames g.mounts)
+  )
+) guests
 ++ duplicates "vmid" (g: [ (toString g.vmid) ])
 ++ duplicates "MAC" (g: lib.concatMap (n: lib.optional (n.mac != null) n.mac) g.nics)
 ++ duplicates "address" (g: lib.concatMap staticAddress g.nics)

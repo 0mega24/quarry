@@ -35,12 +35,23 @@
           }
         },
         "lifecycle": {
+          "ignore_changes": [
+            "operating_system"
+          ],
           "prevent_destroy": true
         },
         "memory": {
           "dedicated": 1024,
           "swap": 0
         },
+        "mount_point": [
+          {
+            "backup": true,
+            "path": "/srv/data",
+            "size": "2G",
+            "volume": "local"
+          }
+        ],
         "network_interface": [
           {
             "bridge": "vmbr1",
@@ -50,7 +61,7 @@
         ],
         "node_name": "pve-1",
         "operating_system": {
-          "template_file_id": "${proxmox_virtual_environment_file.tmpl-pve-1-local-800377f0.id}",
+          "template_file_id": "${proxmox_virtual_environment_file.tmpl-web-01.id}",
           "type": "nixos"
         },
         "start_on_boot": true,
@@ -63,12 +74,17 @@
       }
     },
     "proxmox_virtual_environment_file": {
-      "tmpl-pve-1-local-800377f0": {
+      "tmpl-web-01": {
         "content_type": "vztmpl",
         "datastore_id": "local",
+        "lifecycle": {
+          "ignore_changes": [
+            "source_file"
+          ]
+        },
         "node_name": "pve-1",
         "source_file": {
-          "file_name": "800377f0-nixos-system-x86_64-linux.tar.xz",
+          "file_name": "quarry-web-01-nixos-system-x86_64-linux.tar.xz",
           "path": "/nix/store/00000000000000000000000000000000-tarball/tarball/nixos-system-x86_64-linux.tar.xz"
         }
       }

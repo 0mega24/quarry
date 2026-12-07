@@ -17,8 +17,11 @@ image=$(echo "$(nix build --no-link --print-out-paths .#e2e-lxc-image)"/tarball/
 # plan ARGS: the extra fleet.nix arguments for this step, as Nix text.
 plan() {
   "$quarry" plan --impure --expr "
-    let lib = (builtins.getFlake (toString ./.)).inputs.nixpkgs.lib;
-    in (import ./lib { inherit lib; }).plan [ (import ./tests/e2e/fleet.nix { image = \"$image\"; $1 }) ]"
+    let nixpkgs = (builtins.getFlake (toString ./.)).inputs.nixpkgs;
+    in (import ./lib { inherit (nixpkgs) lib; }).config {
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      modules = [ (import ./tests/e2e/fleet.nix { image = \"$image\"; $1 }) ];
+    }"
 }
 expect() {
   local want=$1 got=0

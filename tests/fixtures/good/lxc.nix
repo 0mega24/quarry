@@ -23,6 +23,10 @@
       image = "/nix/store/00000000000000000000000000000000-tarball/tarball/nixos-system-x86_64-linux.tar.xz";
       sshKeys = [ "ssh-ed25519 AAAAexample test" ];
       tags = [ "web" ];
+      mounts."/srv/data" = {
+        storage = "local";
+        sizeGiB = 2;
+      };
     };
   };
 }

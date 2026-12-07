@@ -1,5 +1,5 @@
 # quarry: plan and apply a Proxmox configuration made by quarry.lib.plan.
-#   quarry plan  NIX-EVAL-ARGS...   evaluate (nix eval --json ARGS), init, save a plan
+#   quarry plan  NIX-BUILD-ARGS...  build the config (quarry.lib.config), init, save a plan
 #   quarry apply                    apply the saved plan, only if the data did not change since
 # The working folder is $QUARRY_DIR (default .quarry): main.tf.json, state, the saved plan.
 # Provider settings come from PROXMOX_VE_ENDPOINT, PROXMOX_VE_API_TOKEN, PROXMOX_VE_INSECURE.
@@ -7,7 +7,7 @@
 
 dir=${QUARRY_DIR:-.quarry}
 usage() {
-  echo "usage: quarry plan NIX-EVAL-ARGS... | quarry apply" >&2
+  echo "usage: quarry plan NIX-BUILD-ARGS... | quarry apply" >&2
   exit 64
 }
 [[ $# -ge 1 ]] || usage
@@ -18,8 +18,9 @@ mkdir -p "$dir"
 case $cmd in
 plan)
   [[ $# -ge 1 ]] || usage
-  nix eval --json "$@" >"$dir/main.tf.json.new"
-  mv "$dir/main.tf.json.new" "$dir/main.tf.json"
+  # Building the config also builds every guest image it names.
+  src=$(nix build --no-link --print-out-paths "$@")
+  install -m 0644 "$src" "$dir/main.tf.json"
   rm -f "$dir/plan.bin" "$dir/plan.sha256"
   tofu -chdir="$dir" init -input=false >/dev/null
   set +e

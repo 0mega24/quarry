@@ -3,19 +3,19 @@
 { lib }:
 cfg:
 let
-  # One upload per (node, storage, image): guests that share an image share the file.
-  imageHash = g: builtins.substring 0 8 (builtins.hashString "sha256" g.image);
-  templateName = g: "tmpl-${g.node}-${g.imageStorage}-${imageHash g}";
+  # The image only seeds a new guest; after creation, deploy-rs (or similar) owns the inside.
+  # So the upload is named per guest and later image changes are ignored, not replaced.
+  templateName = name: "tmpl-${name}";
 
-  templateResource = g: {
+  templateResource = name: g: {
     node_name = g.node;
     datastore_id = g.imageStorage;
     content_type = "vztmpl";
     source_file = {
       path = g.image;
-      # Every NixOS tarball has the same base name; the hash keeps different images apart.
-      file_name = "${imageHash g}-${builtins.baseNameOf g.image}";
+      file_name = "quarry-${name}-${builtins.baseNameOf g.image}";
     };
+    lifecycle.ignore_changes = [ "source_file" ];
   };
 
   container = name: g: {
@@ -34,8 +34,14 @@ let
       datastore_id = g.rootfs.storage;
       size = g.rootfs.sizeGiB;
     };
+    mount_point = lib.mapAttrsToList (path: m: {
+      inherit path;
+      inherit (m) backup;
+      volume = m.storage;
+      size = "${toString m.sizeGiB}G";
+    }) g.mounts;
     operating_system = {
-      template_file_id = "\${proxmox_virtual_environment_file.${templateName g}.id}";
+      template_file_id = "\${proxmox_virtual_environment_file.${templateName name}.id}";
       type = "nixos";
     };
     network_interface = map (
@@ -57,15 +63,18 @@ let
     }
     // lib.optionalAttrs (g.sshKeys != [ ]) { user_account.keys = g.sshKeys; };
     # Blocks replacement while the guest is in the data; quarry plan guards removal.
-    lifecycle.prevent_destroy = !(lib.elem name cfg.retired);
+    lifecycle = {
+      prevent_destroy = !(lib.elem name cfg.retired);
+      ignore_changes = [ "operating_system" ];
+    };
   };
 
   lxc = lib.filterAttrs (_: g: g.kind == "lxc") cfg.guests;
 
   resources = lib.filterAttrs (_: v: v != { }) {
-    proxmox_virtual_environment_file = lib.listToAttrs (
-      lib.mapAttrsToList (_: g: lib.nameValuePair (templateName g) (templateResource g)) lxc
-    );
+    proxmox_virtual_environment_file = lib.mapAttrs' (
+      name: g: lib.nameValuePair (templateName name) (templateResource name g)
+    ) lxc;
     proxmox_virtual_environment_container = lib.mapAttrs container lxc;
   };
 in
