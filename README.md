@@ -10,16 +10,23 @@ by deploy-rs from the consumer repo (0mega24/nixos).
 
 Status: skeleton. Tasks: `bd ready`.
 
-## Planned layout
+## Layout
 
 ```
 quarry/
-├── flake.nix          # lib.plan, packages.quarry, checks
-├── schema/            # the guest data shape as NixOS-style option types; errors name the field
-├── lib/               # data -> terranix -> OpenTofu JSON; import blocks for adoption
-├── cli/               # quarry plan | apply | adopt | retire (a thin wrapper over tofu)
-├── tests/fixtures/    # sample guest files; every rule has a passing and a failing fixture
-└── docs/              # how a consumer repo uses quarry
+├── flake.nix          # lib, nixosModules.proxmox-vm, packages.quarry, templates
+├── lib/               # Nix: data -> checks -> OpenTofu JSON
+│   ├── default.nix    #   evaluate, plan, config, seedImage
+│   ├── schema.nix     #   the options (nodes, guests, retired); errors name the field
+│   ├── checks.nix     #   rules across guests (duplicate VMID, MAC, IP; unknown node)
+│   └── tofu.nix       #   guests -> bpg/proxmox resources
+├── modules/           # NixOS side of a VM: qcow2 seed image, cloud-init, guest agent
+├── cmd/quarry/        # the CLI (Go, cobra): quarry plan | apply
+├── internal/plan/     # nix build, OpenTofu, and the guards
+├── examples/          # the walkthrough flake template
+├── testbed/           # the nested Proxmox cluster on vector
+├── tests/             # fixtures + golden JSON (make test), e2e on the testbed (make e2e)
+└── docs/, spec/       # design, known issues, decisions
 ```
 
 ## How a consumer repo uses it

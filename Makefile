@@ -27,27 +27,31 @@ help: ## Show the targets
 
 ##@ Build
 .PHONY: build clean
-build: ## Build the packages
-	@echo "nothing to build yet: no package until the first CLI (quarry-1.x)"
+build: ## Build the CLI (Go, with OpenTofu on its PATH)
+	nix build --no-link .#quarry
 
 clean: ## Remove result links
 	rm -f result result-*
 
 ##@ Quality
 .PHONY: fmt fmt-check lint
-fmt: ## Format Nix files
+fmt: ## Format Nix and Go files
 	$(NIX_FILES) | xargs -0r $(DEV) nixfmt
+	$(DEV) gofmt -w cmd internal
 
-fmt-check: ## Check Nix format
+fmt-check: ## Check Nix and Go format
 	$(NIX_FILES) | xargs -0r $(DEV) nixfmt --check
+	test -z "$$($(DEV) gofmt -l cmd internal)"
 
-lint: ## statix and deadnix
+lint: ## statix, deadnix, go vet
 	$(DEV) statix check .
 	$(NIX_FILES) | xargs -0r $(DEV) deadnix --fail
+	$(DEV) go vet ./...
 
 ##@ Tests
 .PHONY: test
-test: ## Fixture tests, golden files, tofu validate (no cluster)
+test: ## Go tests, fixture tests, golden files, tofu validate (no cluster)
+	$(DEV) go test ./...
 	$(DEV) tests/run.sh
 
 .PHONY: e2e
