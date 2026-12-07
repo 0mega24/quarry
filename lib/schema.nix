@@ -48,8 +48,11 @@ let
   guest = types.submodule {
     options = {
       kind = mkOption {
-        type = types.enum [ "lxc" ];
-        description = "Guest type. VMs come in M2.";
+        type = types.enum [
+          "lxc"
+          "vm"
+        ];
+        description = "Guest type: a container or a QEMU virtual machine.";
       };
       node = mkOption {
         type = types.str;
@@ -72,7 +75,7 @@ let
       swapMiB = mkOption {
         type = types.ints.unsigned;
         default = 0;
-        description = "Swap in MiB.";
+        description = "Swap in MiB (lxc only).";
       };
       rootfs = {
         storage = mkOption {
@@ -81,7 +84,7 @@ let
         };
         sizeGiB = mkOption {
           type = types.ints.positive;
-          description = "Root file system size in GiB.";
+          description = "Root file system size in GiB. For a VM, at least the seed image's virtual size.";
         };
       };
       nics = mkOption {
@@ -110,16 +113,23 @@ let
           }
         );
         default = { };
-        description = "Data volumes by absolute path inside the guest.";
+        description = ''
+          Data volumes by absolute path inside the guest. A container mounts them itself. A VM gets
+          one more disk each, in path order, as scsi1, scsi2 and so on; its NixOS config mounts
+          them, for example by /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1.
+        '';
       };
       image = mkOption {
         type = types.str;
-        description = "Path to a container template (a NixOS proxmox-lxc tarball).";
+        description = ''
+          The seed image, used only to create the guest: a NixOS proxmox-lxc tarball for a
+          container, a qcow2 disk image for a VM (see quarry.nixosModules.proxmox-vm).
+        '';
       };
       imageStorage = mkOption {
         type = types.str;
         default = "local";
-        description = "Storage that holds the uploaded template (needs vztmpl content).";
+        description = "Storage for the uploaded seed image (needs vztmpl content for lxc, import for vm).";
       };
       sshKeys = mkOption {
         type = types.listOf types.str;
@@ -129,7 +139,7 @@ let
       unprivileged = mkOption {
         type = types.bool;
         default = true;
-        description = "Run as an unprivileged container.";
+        description = "Run as an unprivileged container (lxc only).";
       };
       started = mkOption {
         type = types.bool;
