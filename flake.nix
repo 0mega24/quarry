@@ -26,14 +26,24 @@
       };
 
       packages.${system} = {
-        quarry = pkgs.writeShellApplication {
-          name = "quarry";
-          runtimeInputs = [
-            tofu
-            pkgs.jq
-            pkgs.curl
-          ];
-          text = builtins.readFile ./cli/quarry.sh;
+        # The CLI. OpenTofu with the bpg/proxmox provider is on its PATH; nix is the user's own.
+        quarry = pkgs.buildGoModule {
+          pname = "quarry";
+          version = "0.2.0";
+          src = nixpkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = nixpkgs.lib.fileset.unions [
+              ./go.mod
+              ./go.sum
+              ./cmd
+              ./internal
+            ];
+          };
+          vendorHash = "sha256-7K17JaXFsjf163g5PXCb5ng2gYdotnZ2IDKk8KFjNj0=";
+          subPackages = [ "cmd/quarry" ];
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+          postInstall = "wrapProgram $out/bin/quarry --prefix PATH : ${nixpkgs.lib.makeBinPath [ tofu ]}";
+          meta.mainProgram = "quarry";
         };
         default = self.packages.${system}.quarry;
 
@@ -60,6 +70,7 @@
           pkgs.statix
           pkgs.deadnix
           pkgs.jq
+          pkgs.go
         ];
       };
 

@@ -4,3 +4,4 @@
 - 2026-12-07: testbed: 3-node nested PVE 9 cluster quarry-test on vector (VMIDs 9101-9103, 10.77.0.31-33), up.sh rerun proven idempotent.
 - 2026-12-07: M1 merged: NixOS LXC from Nix data through a saved plan; make test 9/9; make e2e green on dev-02 against the testbed.
 - 2026-12-07: walkthrough example + recorded deck; M2 (minimal) on branch m2-vm: NixOS VMs from a qcow2 seed (UEFI, cloud-init, data disks), VMID takeover guard, key trimming; make test 12/12, make e2e (lxc + vm) green on dev-02.
+- 2026-12-07: CLI rewritten in Go with cobra (branch go-cli, on m2-vm); same commands, exit codes and guards; go test + make test green; make e2e (lxc + vm) green on dev-02 with the Go binary.

@@ -1,0 +1,92 @@
+package plan
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+)
+
+func change(typ, name string, vmid int, actions ...string) resourceChange {
+	c := resourceChange{Type: typ, Name: name}
+	c.Change.Actions = actions
+	c.Change.After.VMID = vmid
+	return c
+}
+
+const ct, vm, file = "proxmox_virtual_environment_container", "proxmox_virtual_environment_vm",
+	"proxmox_virtual_environment_file"
+
+func TestRefusedDeletes(t *testing.T) {
+	tests := []struct {
+		name    string
+		changes []resourceChange
+		retired []string
+		want    []string
+	}{
+		{"no deletes", []resourceChange{change(ct, "a", 1, "create")}, nil, nil},
+		{"delete not retired", []resourceChange{change(ct, "a", 1, "delete")}, nil, []string{"a"}},
+		{"delete retired", []resourceChange{change(vm, "a", 1, "delete")}, []string{"a"}, nil},
+		{"replace counts as delete", []resourceChange{change(vm, "b", 1, "delete", "create")}, nil, []string{"b"}},
+		{"files may go", []resourceChange{change(file, "tmpl-a", 0, "delete")}, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := refusedDeletes(tt.changes, tt.retired); !slices.Equal(got, tt.want) {
+				t.Errorf("refusedDeletes() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTakenVMIDs(t *testing.T) {
+	used := map[int]bool{301: true}
+	tests := []struct {
+		name    string
+		changes []resourceChange
+		want    []int
+	}{
+		{"free", []resourceChange{change(ct, "a", 302, "create")}, nil},
+		{"taken", []resourceChange{change(vm, "a", 301, "create")}, []int{301}},
+		{"replace keeps its own VMID", []resourceChange{change(ct, "a", 301, "delete", "create")}, nil},
+		{"update is not a create", []resourceChange{change(ct, "a", 301, "update")}, nil},
+		{"files have no VMID", []resourceChange{change(file, "tmpl-a", 0, "create")}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := takenVMIDs(tt.changes, used); !slices.Equal(got, tt.want) {
+				t.Errorf("takenVMIDs() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUsedVMIDs(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api2/json/cluster/resources" || r.URL.Query().Get("type") != "vm" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "PVEAPIToken=u@pve!t=secret" {
+			http.Error(w, "no", http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"vmid":201},{"vmid":9101}]}`))
+	}))
+	defer srv.Close()
+
+	api := proxmox{endpoint: srv.URL + "/", token: "u@pve!t=secret", client: srv.Client()}
+	got, err := api.usedVMIDs(context.Background())
+	if err != nil {
+		t.Fatalf("usedVMIDs() error = %v", err)
+	}
+	if !got[201] || !got[9101] || len(got) != 2 {
+		t.Errorf("usedVMIDs() = %v, want 201 and 9101", got)
+	}
+
+	api.token = "wrong"
+	if _, err := api.usedVMIDs(context.Background()); err == nil {
+		t.Error("usedVMIDs() with a bad token: no error, want one")
+	}
+}

@@ -1,0 +1,190 @@
+package plan
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// The files in the work folder. main.tf.json and the state are OpenTofu's; the plan and its hash
+// are what apply checks.
+const (
+	configFile = "main.tf.json"
+	planFile   = "plan.bin"
+	hashFile   = "plan.sha256"
+)
+
+// Work runs the tools in one work folder, with their output going to the user.
+type Work struct {
+	Dir    string
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
+// Plan builds the config with `nix build NIXARGS...`, plans it, and saves the plan when it has
+// changes and passes the guards. It reports whether a plan with changes was saved.
+func (w Work) Plan(ctx context.Context, nixArgs []string) (bool, error) {
+	// Building the config also builds every guest image it names.
+	built, err := w.output(ctx, "nix", append([]string{"build", "--no-link", "--print-out-paths"}, nixArgs...)...)
+	if err != nil {
+		return false, err
+	}
+	src := strings.TrimSpace(built)
+	if strings.Contains(src, "\n") {
+		return false, fmt.Errorf("nix build %s gave more than one output; name the config alone", strings.Join(nixArgs, " "))
+	}
+	config, err := os.ReadFile(src)
+	if err != nil {
+		return false, fmt.Errorf("read the built config: %w", err)
+	}
+	if err := os.MkdirAll(w.Dir, 0o755); err != nil {
+		return false, fmt.Errorf("make the work folder: %w", err)
+	}
+	if err := os.WriteFile(w.path(configFile), config, 0o644); err != nil {
+		return false, fmt.Errorf("write %s: %w", configFile, err)
+	}
+	w.dropPlan()
+
+	if _, err := w.output(ctx, "tofu", "-chdir="+w.Dir, "init", "-input=false"); err != nil {
+		return false, err
+	}
+	changes, err := w.tofuPlan(ctx)
+	if err != nil || !changes {
+		w.dropPlan()
+		return false, err
+	}
+	if err := w.guard(ctx, config); err != nil {
+		w.dropPlan()
+		return false, err
+	}
+	sum := sha256.Sum256(config)
+	if err := os.WriteFile(w.path(hashFile), []byte(hex.EncodeToString(sum[:])+"\n"), 0o644); err != nil {
+		w.dropPlan()
+		return false, fmt.Errorf("write %s: %w", hashFile, err)
+	}
+	return true, nil
+}
+
+// Apply applies the saved plan, only if main.tf.json is still the config it was made from.
+func (w Work) Apply(ctx context.Context) error {
+	want, err := os.ReadFile(w.path(hashFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("no saved plan with changes; run quarry plan first")
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", hashFile, err)
+	}
+	config, err := os.ReadFile(w.path(configFile))
+	if err != nil {
+		return fmt.Errorf("read %s: %w", configFile, err)
+	}
+	sum := sha256.Sum256(config)
+	if strings.TrimSpace(string(want)) != hex.EncodeToString(sum[:]) {
+		return fmt.Errorf("%s changed after the plan; plan again", configFile)
+	}
+	if err := w.run(ctx, "tofu", "-chdir="+w.Dir, "apply", "-input=false", planFile); err != nil {
+		return err
+	}
+	w.dropPlan()
+	return nil
+}
+
+// tofuPlan saves a plan and reports whether it has changes (tofu's -detailed-exitcode 2).
+func (w Work) tofuPlan(ctx context.Context) (bool, error) {
+	err := w.run(ctx, "tofu", "-chdir="+w.Dir, "plan", "-input=false", "-detailed-exitcode", "-out="+planFile)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 2 {
+		return true, nil
+	}
+	return false, err
+}
+
+// guard refuses a saved plan that deletes a guest not in quarry.retired, or creates a guest whose
+// VMID is in use.
+func (w Work) guard(ctx context.Context, config []byte) error {
+	shown, err := w.output(ctx, "tofu", "-chdir="+w.Dir, "show", "-json", planFile)
+	if err != nil {
+		return err
+	}
+	var saved struct {
+		ResourceChanges []resourceChange `json:"resource_changes"`
+	}
+	if err := json.Unmarshal([]byte(shown), &saved); err != nil {
+		return fmt.Errorf("read the saved plan: %w", err)
+	}
+	var cfg struct {
+		Locals struct {
+			Retired []string `json:"quarry_retired"`
+		} `json:"locals"`
+	}
+	if err := json.Unmarshal(config, &cfg); err != nil {
+		return fmt.Errorf("read %s: %w", configFile, err)
+	}
+
+	if names := refusedDeletes(saved.ResourceChanges, cfg.Locals.Retired); len(names) > 0 {
+		return fmt.Errorf("refusing to destroy guests not in quarry.retired: %s", strings.Join(names, " "))
+	}
+	if !createsGuest(saved.ResourceChanges) {
+		return nil
+	}
+	api, err := proxmoxFromEnv()
+	if err != nil {
+		return err
+	}
+	used, err := api.usedVMIDs(ctx)
+	if err != nil {
+		return err
+	}
+	if ids := takenVMIDs(saved.ResourceChanges, used); len(ids) > 0 {
+		return fmt.Errorf("refusing to create guests with VMIDs already in use: %v", ids)
+	}
+	return nil
+}
+
+func (w Work) path(name string) string { return filepath.Join(w.Dir, name) }
+
+// dropPlan removes a saved plan, so apply never runs one that did not pass.
+func (w Work) dropPlan() {
+	_ = os.Remove(w.path(planFile))
+	_ = os.Remove(w.path(hashFile))
+}
+
+// run runs a tool with its output going to the user.
+func (w Work) run(ctx context.Context, name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdout, cmd.Stderr = w.Stdout, w.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s %s: %w", name, verb(args), err)
+	}
+	return nil
+}
+
+// output runs a tool and returns its standard output; its errors go to the user.
+func (w Work) output(ctx context.Context, name string, args ...string) (string, error) {
+	var out bytes.Buffer
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdout, cmd.Stderr = &out, w.Stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("%s %s: %w", name, verb(args), err)
+	}
+	return out.String(), nil
+}
+
+// verb names the subcommand of a tool call for error messages, past tofu's -chdir.
+func verb(args []string) string {
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			return a
+		}
+	}
+	return ""
+}
