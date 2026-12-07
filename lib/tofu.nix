@@ -7,9 +7,32 @@ let
   # So the upload is named per guest and later image changes are ignored, not replaced.
   templateName = name: "tmpl-${name}";
 
+  # A storage quarry creates is named through its resource, so OpenTofu creates it before the
+  # guests that use it. An external storage is named as is.
+  storageRef =
+    id:
+    let
+      st = cfg.storage.${id};
+    in
+    if st.external then id else "\${proxmox_storage_${st.type}.${id}.id}";
+
+  storageResource =
+    id: st:
+    {
+      inherit id;
+      inherit (st) content;
+    }
+    // lib.optionalAttrs (st.nodes != [ ]) { inherit (st) nodes; }
+    // {
+      dir = { inherit (st) path; };
+      nfs = { inherit (st) server export; };
+      zfspool.zfs_pool = st.pool;
+    }
+    .${st.type};
+
   templateResource = name: g: {
     node_name = g.node;
-    datastore_id = g.imageStorage;
+    datastore_id = storageRef g.imageStorage;
     # A VM disk image is uploaded as import content and copied into the VM's disk at creation.
     content_type = if g.kind == "lxc" then "vztmpl" else "import";
     source_file = {
@@ -50,13 +73,13 @@ let
       swap = g.swapMiB;
     };
     disk = {
-      datastore_id = g.rootfs.storage;
+      datastore_id = storageRef g.rootfs.storage;
       size = g.rootfs.sizeGiB;
     };
     mount_point = lib.mapAttrsToList (path: m: {
       inherit path;
       inherit (m) backup;
-      volume = m.storage;
+      volume = storageRef m.storage;
       size = "${toString m.sizeGiB}G";
     }) g.mounts;
     operating_system = {
@@ -93,7 +116,7 @@ let
     machine = "q35";
     bios = "ovmf";
     efi_disk = {
-      datastore_id = g.rootfs.storage;
+      datastore_id = storageRef g.rootfs.storage;
       type = "4m";
     };
     cpu.cores = g.cores;
@@ -105,7 +128,7 @@ let
     disk = [
       {
         interface = "scsi0";
-        datastore_id = g.rootfs.storage;
+        datastore_id = storageRef g.rootfs.storage;
         import_from = templateId name;
         size = g.rootfs.sizeGiB;
         discard = "on";
@@ -114,7 +137,7 @@ let
     ]
     ++ lib.imap1 (i: path: {
       interface = "scsi${toString i}";
-      datastore_id = g.mounts.${path}.storage;
+      datastore_id = storageRef g.mounts.${path}.storage;
       size = g.mounts.${path}.sizeGiB;
       inherit (g.mounts.${path}) backup;
       discard = "on";
@@ -134,7 +157,7 @@ let
       vlan_id = null;
     }) g.nics;
     initialization = {
-      datastore_id = g.rootfs.storage;
+      datastore_id = storageRef g.rootfs.storage;
       ip_config = ipConfig g;
     }
     // lib.optionalAttrs (g.sshKeys != [ ]) {
@@ -151,7 +174,13 @@ let
 
   ofKind = kind: lib.filterAttrs (_: g: g.kind == kind) cfg.guests;
 
+  created = lib.filterAttrs (_: st: !st.external) cfg.storage;
+  ofType = type: lib.mapAttrs storageResource (lib.filterAttrs (_: st: st.type == type) created);
+
   resources = lib.filterAttrs (_: v: v != { }) {
+    proxmox_storage_directory = ofType "dir";
+    proxmox_storage_nfs = ofType "nfs";
+    proxmox_storage_zfspool = ofType "zfspool";
     proxmox_virtual_environment_file = lib.mapAttrs' (
       name: g: lib.nameValuePair (templateName name) (templateResource name g)
     ) cfg.guests;

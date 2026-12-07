@@ -25,6 +25,54 @@ let
     ) pairs;
 
   staticAddress = nic: lib.optional (nic.ip != "dhcp") (lib.head (lib.splitString "/" nic.ip));
+
+  storages = lib.mapAttrsToList (id: st: st // { inherit id; }) cfg.storage;
+
+  # The fields a storage quarry creates must set, by type.
+  requiredFields = {
+    dir = [ "path" ];
+    nfs = [
+      "server"
+      "export"
+    ];
+    zfspool = [ "pool" ];
+  };
+
+  # What a guest needs from storage: each storage ID it names and the content that ID must allow.
+  storageNeeds =
+    g:
+    let
+      disk = if g.kind == "lxc" then "rootdir" else "images";
+    in
+    [
+      {
+        id = g.rootfs.storage;
+        content = disk;
+      }
+      {
+        id = g.imageStorage;
+        content = if g.kind == "lxc" then "vztmpl" else "import";
+      }
+    ]
+    ++ lib.mapAttrsToList (_: m: {
+      id = m.storage;
+      content = disk;
+    }) g.mounts;
+
+  storageErrors =
+    g: need:
+    let
+      st = cfg.storage.${need.id} or null;
+    in
+    if st == null then
+      [ "guest ${g.name}: storage ${need.id} is not in quarry.storage" ]
+    else
+      lib.optional (
+        st.nodes != [ ] && !lib.elem g.node st.nodes
+      ) "guest ${g.name}: storage ${need.id} is not on node ${g.node}"
+      ++ lib.optional (
+        !lib.elem need.content st.content
+      ) "guest ${g.name}: storage ${need.id} does not allow ${need.content}";
 in
 lib.concatMap (
   g: lib.optional (!cfg.nodes ? ${g.node}) "guest ${g.name}: node ${g.node} is not in quarry.nodes"
@@ -35,6 +83,16 @@ lib.concatMap (
     lib.filter (path: !lib.hasPrefix "/" path) (lib.attrNames g.mounts)
   )
 ) guests
+++ lib.concatMap (g: lib.unique (lib.concatMap (storageErrors g) (storageNeeds g))) guests
+++ lib.concatMap (
+  st:
+  map (n: "storage ${st.id}: node ${n} is not in quarry.nodes") (
+    lib.filter (n: !cfg.nodes ? ${n}) st.nodes
+  )
+  ++
+    lib.optional (!st.external && lib.any (f: st.${f} == null) requiredFields.${st.type})
+      "storage ${st.id}: type ${st.type} needs ${lib.concatStringsSep " and " requiredFields.${st.type}}"
+) storages
 ++ duplicates "vmid" (g: [ (toString g.vmid) ])
 ++ duplicates "MAC" (g: lib.concatMap (n: lib.optional (n.mac != null) n.mac) g.nics)
 ++ duplicates "address" (g: lib.concatMap staticAddress g.nics)

@@ -1,0 +1,129 @@
+{
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_storage_directory": {
+      "scratch": {
+        "content": [
+          "backup"
+        ],
+        "id": "scratch",
+        "path": "/srv/scratch"
+      }
+    },
+    "proxmox_storage_nfs": {
+      "share": {
+        "content": [
+          "images"
+        ],
+        "export": "/srv/proxmox",
+        "id": "share",
+        "nodes": [
+          "pve-1"
+        ],
+        "server": "10.0.0.5"
+      }
+    },
+    "proxmox_storage_zfspool": {
+      "tank": {
+        "content": [
+          "images",
+          "rootdir"
+        ],
+        "id": "tank",
+        "zfs_pool": "tank"
+      }
+    },
+    "proxmox_virtual_environment_file": {
+      "tmpl-vm-01": {
+        "content_type": "import",
+        "datastore_id": "local",
+        "lifecycle": {
+          "ignore_changes": [
+            "source_file"
+          ]
+        },
+        "node_name": "pve-1",
+        "source_file": {
+          "file_name": "quarry-vm-01-nixos.qcow2",
+          "path": "/nix/store/00000000000000000000000000000000-nixos-disk-image/nixos.qcow2"
+        }
+      }
+    },
+    "proxmox_virtual_environment_vm": {
+      "vm-01": {
+        "agent": {
+          "enabled": true
+        },
+        "bios": "ovmf",
+        "cpu": {
+          "cores": 1
+        },
+        "disk": [
+          {
+            "datastore_id": "${proxmox_storage_zfspool.tank.id}",
+            "discard": "on",
+            "import_from": "${proxmox_virtual_environment_file.tmpl-vm-01.id}",
+            "interface": "scsi0",
+            "iothread": true,
+            "size": 8
+          },
+          {
+            "backup": true,
+            "datastore_id": "${proxmox_storage_nfs.share.id}",
+            "discard": "on",
+            "interface": "scsi1",
+            "iothread": true,
+            "size": 2
+          }
+        ],
+        "efi_disk": {
+          "datastore_id": "${proxmox_storage_zfspool.tank.id}",
+          "type": "4m"
+        },
+        "initialization": {
+          "datastore_id": "${proxmox_storage_zfspool.tank.id}",
+          "ip_config": []
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "disk[0].import_from"
+          ],
+          "prevent_destroy": true
+        },
+        "machine": "q35",
+        "memory": {
+          "dedicated": 512
+        },
+        "name": "vm-01",
+        "network_device": [],
+        "node_name": "pve-1",
+        "on_boot": true,
+        "operating_system": {
+          "type": "l26"
+        },
+        "scsi_hardware": "virtio-scsi-single",
+        "serial_device": [
+          {
+            "device": "socket"
+          }
+        ],
+        "started": true,
+        "tags": [],
+        "vm_id": 202
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}

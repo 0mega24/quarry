@@ -45,6 +45,69 @@ let
     };
   };
 
+  storage = types.submodule {
+    options = {
+      type = mkOption {
+        type = types.enum [
+          "dir"
+          "nfs"
+          "zfspool"
+        ];
+        description = "Proxmox storage type.";
+      };
+      external = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          The storage exists outside quarry (such as the built-in local): guests are checked
+          against it, but quarry never creates or changes it.
+        '';
+      };
+      content = mkOption {
+        type = types.listOf (
+          types.enum [
+            "images"
+            "rootdir"
+            "vztmpl"
+            "import"
+            "iso"
+            "backup"
+            "snippets"
+          ]
+        );
+        description = ''
+          What the storage may hold. A container needs rootdir for its disks and vztmpl for its
+          seed; a VM needs images for its disks and import for its seed.
+        '';
+      };
+      nodes = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Nodes that have the storage; empty means every node.";
+      };
+      path = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Folder on each node (dir).";
+      };
+      server = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "NFS server address (nfs).";
+      };
+      export = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "NFS export path (nfs).";
+      };
+      pool = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "ZFS pool or dataset, the same name on each node (zfspool).";
+      };
+    };
+  };
+
   guest = types.submodule {
     options = {
       kind = mkOption {
@@ -165,6 +228,11 @@ in
       type = types.attrsOf (types.submodule { });
       default = { };
       description = "Cluster nodes by name. Node settings come in M3.";
+    };
+    storage = mkOption {
+      type = types.attrsOf storage;
+      default = { };
+      description = "Storage by Proxmox storage ID. Every storage a guest names must be here.";
     };
     guests = mkOption {
       type = types.attrsOf guest;

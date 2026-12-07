@@ -17,6 +17,35 @@ in
       quarry-pve-2 = { };
       quarry-pve-3 = { };
     };
+    storage = {
+      local = {
+        type = "dir";
+        external = true;
+        content = [
+          "images"
+          "rootdir"
+          "vztmpl"
+          "import"
+        ];
+      };
+    }
+    # quarry creates this storage with the guest and removes it after the guest. It is on the
+    # testbed's pool tank (testbed/up.sh).
+    // (
+      if guest then
+        {
+          "e2e-${kind}" = {
+            type = "zfspool";
+            pool = "tank";
+            content = [
+              "images"
+              "rootdir"
+            ];
+          };
+        }
+      else
+        { }
+    );
     guests =
       if !guest then
         { }
@@ -30,6 +59,10 @@ in
             rootfs = {
               storage = "local";
               sizeGiB = 8;
+            };
+            mounts."/srv/data" = {
+              storage = "e2e-${kind}";
+              sizeGiB = 1;
             };
             nics = [
               {

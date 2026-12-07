@@ -56,6 +56,12 @@ echo "== 1b. a plan with no state may not take over the guest by its VMID"
 ) || exit 1
 echo "== 2. it runs"
 [[ $(status) == running ]] || { echo "FAIL: container 201 is not running"; exit 1; }
+echo "== 2b. quarry made the storage e2e-lxc and the data disk is on it"
+api "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-lxc" | jq -e '.data.type == "zfspool"' >/dev/null ||
+  { echo "FAIL: storage e2e-lxc is missing"; exit 1; }
+api "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-1/storage/e2e-lxc/content" |
+  jq -e '[.data[].volid] | any(startswith("e2e-lxc:") and contains("-201-"))' >/dev/null ||
+  { echo "FAIL: no disk of 201 on e2e-lxc"; exit 1; }
 echo "== 3. a second plan has no change"
 expect 0 plan ""
 echo "== 4. removing it without quarry.retired is refused"
@@ -64,5 +70,8 @@ echo "== 5. retired and removed: destroyed"
 expect 2 plan "guest = false; retired = [ \"e2e-lxc-01\" ];"
 "$quarry" apply
 if status >/dev/null 2>&1; then echo "FAIL: container 201 still exists"; exit 1; fi
+if api "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-lxc" >/dev/null 2>&1; then
+  echo "FAIL: storage e2e-lxc still exists"; exit 1
+fi
 rm -rf "$QUARRY_DIR"
 echo "e2e lxc: ok"
