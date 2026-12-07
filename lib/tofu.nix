@@ -65,6 +65,10 @@ let
     vm_id = g.vmid;
     inherit (g) tags unprivileged started;
     start_on_boot = g.startOnBoot;
+    # A new node moves the container (restarted if it runs); without this it would be replaced.
+    # A new rootfs or mount storage still replaces it (the provider cannot move container volumes),
+    # which quarry plan refuses.
+    migrate = true;
     # NixOS uses systemd in the container, which needs nesting.
     features.nesting = true;
     cpu.cores = g.cores;
@@ -113,6 +117,8 @@ let
     inherit name;
     inherit (g) tags started;
     on_boot = g.startOnBoot;
+    # A new node migrates the VM with its local disks; a new disk storage moves that disk.
+    migrate = true;
     machine = "q35";
     bios = "ovmf";
     efi_disk = {

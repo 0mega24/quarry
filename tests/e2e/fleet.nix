@@ -3,6 +3,8 @@
   image,
   kind ? "lxc",
   guest ? true,
+  node ? "quarry-pve-1",
+  dataStorage ? "e2e-${kind}",
   retired ? [ ],
 }:
 let
@@ -53,7 +55,7 @@ in
         {
           "e2e-${kind}-01" = {
             inherit kind;
-            node = "quarry-pve-1";
+            inherit node;
             vmid = 200 + n;
             memoryMiB = 1024;
             rootfs = {
@@ -61,7 +63,7 @@ in
               sizeGiB = 8;
             };
             mounts."/srv/data" = {
-              storage = "e2e-${kind}";
+              storage = dataStorage;
               sizeGiB = 1;
             };
             nics = [

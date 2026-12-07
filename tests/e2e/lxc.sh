@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End to end on the testbed (run on dev-02, which reaches 10.77.0.31:8006): create a NixOS
-# container, check it runs, check a second plan is empty, check the destroy guard, destroy it.
+# container, check it runs, check a second plan is empty, move it, check the destroy guard, destroy it.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -29,20 +29,33 @@ expect() {
   "$@" || got=$?
   [[ $got == "$want" ]] || { echo "FAIL: '$*' exited $got, want $want"; exit 1; }
 }
-status() {
-  curl -fsSk -H "Authorization: PVEAPIToken=$token" \
-    "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-1/lxc/201/status/current" | jq -r .data.status
+# guest FIELD: a field of container 201 from the cluster list, on whatever node it is; fails if it is gone.
+guest() {
+  curl -fsSk -H "Authorization: PVEAPIToken=$token" "${PROXMOX_VE_ENDPOINT}api2/json/cluster/resources?type=vm" |
+    jq -er ".data[] | select(.vmid == 201) | .$1"
+}
+status() { guest status; }
+# running_on NODE: wait up to a minute until the guest runs on NODE (the cluster list lags a little).
+running_on() {
+  for _ in $(seq 30); do
+    [[ $(guest node) == "$1" && $(status) == running ]] && return
+    sleep 2
+  done
+  return 1
 }
 
 # A failed earlier run can leave container 201 behind; the testbed's VMID 201 belongs to this test.
 api() { curl -fsSk -H "Authorization: PVEAPIToken=$token" "$@"; }
 if status >/dev/null 2>&1; then
   echo "removing container 201 left by an earlier run"
-  api -X POST "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-1/lxc/201/status/stop" >/dev/null || true
+  api -X POST "${PROXMOX_VE_ENDPOINT}api2/json/nodes/$(guest node)/lxc/201/status/stop" >/dev/null || true
+  node=$(guest node)
   sleep 10
-  api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-1/lxc/201?purge=1" >/dev/null
+  api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/nodes/$node/lxc/201?purge=1" >/dev/null
   sleep 10
 fi
+# ... and its storage, which a new run creates again.
+api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-lxc" >/dev/null 2>&1 || true
 
 echo "== 1. create"
 expect 2 plan ""
@@ -64,9 +77,16 @@ api "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-1/storage/e2e-lxc/content"
   { echo "FAIL: no disk of 201 on e2e-lxc"; exit 1; }
 echo "== 3. a second plan has no change"
 expect 0 plan ""
-echo "== 4. removing it without quarry.retired is refused"
+echo "== 4. a new node migrates the container"
+expect 2 plan "node = \"quarry-pve-2\";"
+"$quarry" apply
+running_on quarry-pve-2 || { echo "FAIL: container 201 is not running on quarry-pve-2"; exit 1; }
+expect 0 plan "node = \"quarry-pve-2\";"
+echo "== 4b. a new storage would replace the container: refused"
+expect 1 plan "node = \"quarry-pve-2\"; dataStorage = \"local\";"
+echo "== 5. removing it without quarry.retired is refused"
 expect 1 plan "guest = false;"
-echo "== 5. retired and removed: destroyed"
+echo "== 6. retired and removed: destroyed"
 expect 2 plan "guest = false; retired = [ \"e2e-lxc-01\" ];"
 "$quarry" apply
 if status >/dev/null 2>&1; then echo "FAIL: container 201 still exists"; exit 1; fi

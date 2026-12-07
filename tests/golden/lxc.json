@@ -44,6 +44,7 @@
           "dedicated": 1024,
           "swap": 0
         },
+        "migrate": true,
         "mount_point": [
           {
             "backup": true,

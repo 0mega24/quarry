@@ -99,6 +99,7 @@
         "memory": {
           "dedicated": 512
         },
+        "migrate": true,
         "name": "vm-01",
         "network_device": [],
         "node_name": "pve-1",
