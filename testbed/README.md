@@ -22,7 +22,7 @@ real cluster's guests: the scripts only use VMIDs 9101-9103 and check the VM nam
 |---|---|
 | Build or repair (safe to run again) | `testbed/up.sh` (`NODES=1` for one node) |
 | Destroy | `testbed/down.sh` |
-| Shell when SSH is down | `qm terminal <vmid>` on vector (serial console). The `quarry` user has no password: set one with `sudo passwd quarry` while SSH still works. |
+| Shell when SSH is down | `qm terminal <vmid>` on vector (serial console), or copy `console.py` to vector to run one command through it. The `quarry` user has no password: set one with `sudo passwd quarry` while SSH still works. |
 
 ## How a node is built
 
