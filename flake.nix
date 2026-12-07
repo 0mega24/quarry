@@ -6,15 +6,38 @@
   };
 
   outputs =
-    { nixpkgs, ... }:
+    { self, nixpkgs }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+      # OpenTofu with the bpg provider from nixpkgs: no registry download at init.
+      tofu = pkgs.opentofu.withPlugins (p: [ p.bpg_proxmox ]);
     in
     {
+      lib = import ./lib { inherit (nixpkgs) lib; };
+
+      packages.${system} = {
+        quarry = pkgs.writeShellApplication {
+          name = "quarry";
+          runtimeInputs = [
+            tofu
+            pkgs.jq
+          ];
+          text = builtins.readFile ./cli/quarry.sh;
+        };
+        default = self.packages.${system}.quarry;
+
+        # The guest image the end-to-end test deploys.
+        e2e-lxc-image =
+          (nixpkgs.lib.nixosSystem {
+            inherit system;
+            modules = [ ./tests/e2e/guest.nix ];
+          }).config.system.build.tarball;
+      };
+
       devShells.${system}.default = pkgs.mkShellNoCC {
         packages = [
-          pkgs.opentofu
+          tofu
           pkgs.nixfmt
           pkgs.statix
           pkgs.deadnix

@@ -1,0 +1,27 @@
+# quarry's library: evaluate the data, check it, turn it into OpenTofu JSON.
+{ lib }:
+let
+  evaluate =
+    modules:
+    let
+      cfg = (lib.evalModules { modules = [ ./schema.nix ] ++ modules; }).config.quarry;
+    in
+    {
+      errors = import ./checks.nix { inherit lib; } cfg;
+      tofu = import ./tofu.nix { inherit lib; } cfg;
+    };
+in
+{
+  inherit evaluate;
+
+  # The OpenTofu configuration, or an error that lists every problem in the data.
+  plan =
+    modules:
+    let
+      result = evaluate modules;
+    in
+    if result.errors == [ ] then
+      result.tofu
+    else
+      throw "quarry: the data has errors:\n${lib.concatMapStrings (e: "  - ${e}\n") result.errors}";
+}
