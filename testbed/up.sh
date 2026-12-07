@@ -52,7 +52,18 @@ KEY
       qm set $id --sshkeys /tmp/quarry-testbed.pub
       rm /tmp/quarry-testbed.pub"
   fi
+  # Inside the node the disk is /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1 (named after its slot).
+  on_vector "qm config $id | grep -q '^scsi1:' ||
+    qm set $id --scsi1 $STORAGE:$DATA_DISK_GIB,discard=on,iothread=1"
   on_vector "qm status $id | grep -q running || qm start $id"
+}
+
+# The ZFS pool on the data disk. Proxmox storage on top of it is quarry's job (tests use it).
+zfs_pool() {
+  local name=$1 ip=$2
+  on_node "$ip" "sudo zpool list $POOL >/dev/null 2>&1 ||
+    sudo zpool create -o ashift=12 $POOL /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1"
+  echo "$name: zpool $POOL $(on_node "$ip" "sudo zpool list -Ho size,health $POOL")"
 }
 
 install_pve() {
@@ -122,6 +133,7 @@ token() {
 image
 for i in $(seq 0 $((NODES - 1))); do create_vm "${IDS[$i]}" "${NAMES[$i]}" "${IPS[$i]}"; done
 for i in $(seq 0 $((NODES - 1))); do install_pve "${NAMES[$i]}" "${IPS[$i]}"; done
+for i in $(seq 0 $((NODES - 1))); do zfs_pool "${NAMES[$i]}" "${IPS[$i]}"; done
 cluster
 token
 # Smoke test through the API with the token, from the first node (the laptop has no route to 8006).

@@ -5,7 +5,7 @@ real cluster's guests: the scripts only use VMIDs 9101-9103 and check the VM nam
 
 | Node | VMID | Address | Size |
 |---|---|---|---|
-| quarry-pve-1 | 9101 | 10.77.0.31 | 4 vCPU (host CPU, nested), 8 GB, 64 GB on local-zfs |
+| quarry-pve-1 | 9101 | 10.77.0.31 | 4 vCPU (host CPU, nested), 8 GB, 64 GB on local-zfs, 32 GB data disk |
 | quarry-pve-2 | 9102 | 10.77.0.32 | same |
 | quarry-pve-3 | 9103 | 10.77.0.33 | same |
 
@@ -32,7 +32,9 @@ real cluster's guests: the scripts only use VMIDs 9101-9103 and check the VM nam
 3. `phase2`: `proxmox-ve`, Debian kernel removed.
 4. `net`: the NIC pinned as `nic0` by MAC, `/etc/network/interfaces` with `nic0` and `vmbr1`.
    Reboot when the name or Proxmox services need it.
-5. Node 1 creates the cluster; the others join with `pvecm add --use_ssh`. Node 1 makes the token.
+5. Each node gets a ZFS pool `tank` on its data disk (scsi1). Proxmox storage on top of it is
+   made by quarry, from data, in the tests.
+6. Node 1 creates the cluster; the others join with `pvecm add --use_ssh`. Node 1 makes the token.
 
 ## Lessons (each cost one failed run)
 
@@ -42,3 +44,5 @@ real cluster's guests: the scripts only use VMIDs 9101-9103 and check the VM nam
 - Proxmox's cloud-init data sets `manage_etc_hosts: true`, which wins over `cloud.cfg.d`: turn
   cloud-init off after the first boot.
 - `systemctl is-active a b` succeeds when any one unit is active: check each unit alone.
+- A hot-plugged disk does not get its `serial=` until the VM restarts: use the slot name
+  (`drive-scsi1`) in /dev/disk/by-id.
