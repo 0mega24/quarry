@@ -1,0 +1,85 @@
+{
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_virtual_environment_container": {
+      "web-01": {
+        "cpu": {
+          "cores": 2
+        },
+        "disk": {
+          "datastore_id": "local",
+          "size": 8
+        },
+        "features": {
+          "nesting": true
+        },
+        "initialization": {
+          "hostname": "web-01",
+          "ip_config": [
+            {
+              "ipv4": {
+                "address": "10.99.0.21/24",
+                "gateway": "10.99.0.1"
+              }
+            }
+          ],
+          "user_account": {
+            "keys": [
+              "ssh-ed25519 AAAAexample test"
+            ]
+          }
+        },
+        "lifecycle": {
+          "prevent_destroy": true
+        },
+        "memory": {
+          "dedicated": 1024,
+          "swap": 0
+        },
+        "network_interface": [
+          {
+            "bridge": "vmbr1",
+            "mac_address": "02:00:00:00:02:01",
+            "name": "eth0"
+          }
+        ],
+        "node_name": "pve-1",
+        "operating_system": {
+          "template_file_id": "${proxmox_virtual_environment_file.tmpl-pve-1-local-800377f0.id}",
+          "type": "nixos"
+        },
+        "start_on_boot": true,
+        "started": true,
+        "tags": [
+          "web"
+        ],
+        "unprivileged": true,
+        "vm_id": 201
+      }
+    },
+    "proxmox_virtual_environment_file": {
+      "tmpl-pve-1-local-800377f0": {
+        "content_type": "vztmpl",
+        "datastore_id": "local",
+        "node_name": "pve-1",
+        "source_file": {
+          "file_name": "800377f0-nixos-system-x86_64-linux.tar.xz",
+          "path": "/nix/store/00000000000000000000000000000000-tarball/tarball/nixos-system-x86_64-linux.tar.xz"
+        }
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}

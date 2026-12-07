@@ -1,0 +1,28 @@
+# One node, one NixOS container with a static address and an SSH key.
+{
+  quarry = {
+    nodes.pve-1 = { };
+    guests.web-01 = {
+      kind = "lxc";
+      node = "pve-1";
+      vmid = 201;
+      cores = 2;
+      memoryMiB = 1024;
+      rootfs = {
+        storage = "local";
+        sizeGiB = 8;
+      };
+      nics = [
+        {
+          bridge = "vmbr1";
+          mac = "02:00:00:00:02:01";
+          ip = "10.99.0.21/24";
+          gateway = "10.99.0.1";
+        }
+      ];
+      image = "/nix/store/00000000000000000000000000000000-tarball/tarball/nixos-system-x86_64-linux.tar.xz";
+      sshKeys = [ "ssh-ed25519 AAAAexample test" ];
+      tags = [ "web" ];
+    };
+  };
+}

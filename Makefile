@@ -47,8 +47,12 @@ lint: ## statix and deadnix
 
 ##@ Tests
 .PHONY: test
-test: ## Evaluate the flake and run its checks
-	nix flake check
+test: ## Fixture tests, golden files, tofu validate (no cluster)
+	$(DEV) tests/run.sh
+
+.PHONY: e2e
+e2e: ## End to end on the testbed (dev-02 only: needs 10.77.0.31:8006 and the testbed token)
+	tests/e2e/lxc.sh
 
 ##@ Aggregate
 .PHONY: quick check

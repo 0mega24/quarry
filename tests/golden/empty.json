@@ -1,0 +1,16 @@
+{
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}
