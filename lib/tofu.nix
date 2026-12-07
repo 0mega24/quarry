@@ -10,13 +10,32 @@ let
   templateResource = name: g: {
     node_name = g.node;
     datastore_id = g.imageStorage;
-    content_type = "vztmpl";
+    # A VM disk image is uploaded as import content and copied into the VM's disk at creation.
+    content_type = if g.kind == "lxc" then "vztmpl" else "import";
     source_file = {
       path = g.image;
       file_name = "quarry-${name}-${builtins.baseNameOf g.image}";
     };
     lifecycle.ignore_changes = [ "source_file" ];
   };
+
+  templateId = name: "\${proxmox_virtual_environment_file.${templateName name}.id}";
+
+  ipConfig =
+    g:
+    map (n: {
+      ipv4 = {
+        address = n.ip;
+      }
+      // lib.optionalAttrs (n.gateway != null) { inherit (n) gateway; };
+    }) g.nics;
+
+  # Proxmox stores keys without the newline that readFile of a .pub file keeps; an untrimmed key
+  # would show as a change in every plan.
+  sshKeys = g: map lib.trim g.sshKeys;
+
+  # Blocks replacement while the guest is in the data; quarry plan guards removal.
+  preventDestroy = name: !(lib.elem name cfg.retired);
 
   container = name: g: {
     node_name = g.node;
@@ -41,7 +60,7 @@ let
       size = "${toString m.sizeGiB}G";
     }) g.mounts;
     operating_system = {
-      template_file_id = "\${proxmox_virtual_environment_file.${templateName name}.id}";
+      template_file_id = templateId name;
       type = "nixos";
     };
     network_interface = map (
@@ -54,28 +73,90 @@ let
     ) g.nics;
     initialization = {
       hostname = name;
-      ip_config = map (n: {
-        ipv4 = {
-          address = n.ip;
-        }
-        // lib.optionalAttrs (n.gateway != null) { inherit (n) gateway; };
-      }) g.nics;
+      ip_config = ipConfig g;
     }
-    // lib.optionalAttrs (g.sshKeys != [ ]) { user_account.keys = g.sshKeys; };
-    # Blocks replacement while the guest is in the data; quarry plan guards removal.
+    // lib.optionalAttrs (g.sshKeys != [ ]) { user_account.keys = sshKeys g; };
     lifecycle = {
-      prevent_destroy = !(lib.elem name cfg.retired);
+      prevent_destroy = preventDestroy name;
       ignore_changes = [ "operating_system" ];
     };
   };
 
-  lxc = lib.filterAttrs (_: g: g.kind == "lxc") cfg.guests;
+  # A QEMU VM booted from the seed image with UEFI. Proxmox cloud-init sets the name, the
+  # addresses and root's keys; the image's NixOS reads them (quarry.nixosModules.proxmox-vm).
+  vm = name: g: {
+    node_name = g.node;
+    vm_id = g.vmid;
+    inherit name;
+    inherit (g) tags started;
+    on_boot = g.startOnBoot;
+    machine = "q35";
+    bios = "ovmf";
+    efi_disk = {
+      datastore_id = g.rootfs.storage;
+      type = "4m";
+    };
+    cpu.cores = g.cores;
+    memory.dedicated = g.memoryMiB;
+    agent.enabled = true;
+    operating_system.type = "l26";
+    scsi_hardware = "virtio-scsi-single";
+    serial_device = [ { device = "socket"; } ];
+    disk = [
+      {
+        interface = "scsi0";
+        datastore_id = g.rootfs.storage;
+        import_from = templateId name;
+        size = g.rootfs.sizeGiB;
+        discard = "on";
+        iothread = true;
+      }
+    ]
+    ++ lib.imap1 (i: path: {
+      interface = "scsi${toString i}";
+      datastore_id = g.mounts.${path}.storage;
+      size = g.mounts.${path}.sizeGiB;
+      inherit (g.mounts.${path}) backup;
+      discard = "on";
+      iothread = true;
+    }) (lib.attrNames g.mounts);
+    # The provider types this as a list of objects, so every key is present; null means unset.
+    network_device = map (n: {
+      inherit (n) bridge mtu;
+      mac_address = n.mac;
+      model = "virtio";
+      enabled = null;
+      disconnected = false;
+      firewall = false;
+      queues = null;
+      rate_limit = null;
+      trunks = null;
+      vlan_id = null;
+    }) g.nics;
+    initialization = {
+      datastore_id = g.rootfs.storage;
+      ip_config = ipConfig g;
+    }
+    // lib.optionalAttrs (g.sshKeys != [ ]) {
+      user_account = {
+        username = "root";
+        keys = sshKeys g;
+      };
+    };
+    lifecycle = {
+      prevent_destroy = preventDestroy name;
+      ignore_changes = [ "disk[0].import_from" ];
+    };
+  };
+
+  ofKind = kind: lib.filterAttrs (_: g: g.kind == kind) cfg.guests;
 
   resources = lib.filterAttrs (_: v: v != { }) {
     proxmox_virtual_environment_file = lib.mapAttrs' (
       name: g: lib.nameValuePair (templateName name) (templateResource name g)
-    ) lxc;
-    proxmox_virtual_environment_container = lib.mapAttrs container lxc;
+    ) cfg.guests;
+    proxmox_virtual_environment_container = lib.mapAttrs container (ofKind "lxc");
+    proxmox_virtual_environment_vm = lib.mapAttrs vm (ofKind "vm");
   };
 in
 {

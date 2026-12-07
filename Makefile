@@ -53,6 +53,7 @@ test: ## Fixture tests, golden files, tofu validate (no cluster)
 .PHONY: e2e
 e2e: ## End to end on the testbed (dev-02 only: needs 10.77.0.31:8006 and the testbed token)
 	tests/e2e/lxc.sh
+	tests/e2e/vm.sh
 
 ##@ Aggregate
 .PHONY: quick check

@@ -15,6 +15,7 @@
     in
     {
       lib = import ./lib { inherit (nixpkgs) lib; };
+      nixosModules.proxmox-vm = ./modules/proxmox-vm.nix;
 
       templates = {
         walkthrough = {
@@ -30,6 +31,7 @@
           runtimeInputs = [
             tofu
             pkgs.jq
+            pkgs.curl
           ];
           text = builtins.readFile ./cli/quarry.sh;
         };
@@ -41,6 +43,14 @@
             inherit system;
             modules = [ ./tests/e2e/guest.nix ];
           }).config.system.build.tarball;
+        e2e-vm-image =
+          (nixpkgs.lib.nixosSystem {
+            inherit system;
+            modules = [
+              ./modules/proxmox-vm.nix
+              { system.stateVersion = "26.11"; }
+            ];
+          }).config.system.build.image;
       };
 
       devShells.${system}.default = pkgs.mkShellNoCC {

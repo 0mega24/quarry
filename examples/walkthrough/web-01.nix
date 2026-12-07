@@ -1,8 +1,6 @@
 # What runs inside web-01: SSH for deploy-rs and nginx with one page.
-{ modulesPath, pkgs, ... }:
+{ pkgs, ... }:
 {
-  imports = [ "${modulesPath}/virtualisation/proxmox-lxc.nix" ];
-
   services.openssh.enable = true;
   users.users.root.openssh.authorizedKeys.keyFiles = [ ./keys/deploy.pub ];
 

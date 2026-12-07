@@ -27,5 +27,7 @@ in
   # The OpenTofu configuration as a file derivation. Building it builds every guest image it
   # names, because the image paths are part of its text.
   config = { pkgs, modules }: pkgs.writeText "main.tf.json" (builtins.toJSON (plan modules));
+  # The seed image file of a NixOS system: the proxmox-lxc tarball or the proxmox-vm qcow2.
+  seedImage = nixos: "${nixos.config.system.build.image}/${nixos.config.image.filePath}";
 
 }

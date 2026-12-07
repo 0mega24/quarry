@@ -91,6 +91,8 @@ install_pve() {
 cluster() {
   local first_ip=${IPS[0]}
   on_node "$first_ip" "sudo pvecm status >/dev/null 2>&1 || sudo pvecm create $CLUSTER"
+  # VM seed images are uploaded as import content (quarry M2). Cluster-wide, so once is enough.
+  on_node "$first_ip" "sudo pvesm set local --content backup,snippets,rootdir,images,vztmpl,iso,import"
   for i in $(seq 1 $((NODES - 1))); do
     local ip=${IPS[$i]} name=${NAMES[$i]}
     if on_node "$ip" 'sudo pvecm status >/dev/null 2>&1'; then
