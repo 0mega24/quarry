@@ -38,6 +38,15 @@ for f in tests/fixtures/good/*.nix; do
   fi
 done
 
+# The VM seed image of each root file system type must evaluate (nix build of them is in e2e).
+for img in e2e-vm-image e2e-vm-image-xfs e2e-vm-image-btrfs; do
+  if got=$(nix eval --raw ".#$img.drvPath" 2>&1); then
+    echo "ok   .#$img"
+  else
+    echo "FAIL .#$img:"; sed 's/^/     /' <<<"$got" | tail -5; fails=$((fails + 1))
+  fi
+done
+
 # The golden files must also be valid for the real provider schema (no cluster needed).
 if command -v tofu >/dev/null; then
   work=$(mktemp -d)
