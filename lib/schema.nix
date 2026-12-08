@@ -182,6 +182,57 @@ let
     };
   };
 
+  backup = types.submodule {
+    options = {
+      storage = mkOption {
+        type = types.str;
+        description = "Storage the archives go to; it must allow backup content.";
+      };
+      schedule = mkOption {
+        type = types.str;
+        default = "02:00";
+        description = "When the job runs (Proxmox calendar event).";
+      };
+      guests = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Guests by name.";
+      };
+      all = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Back up every guest in the cluster, also those quarry does not manage.";
+      };
+      mode = mkOption {
+        type = types.enum [
+          "snapshot"
+          "suspend"
+          "stop"
+        ];
+        default = "snapshot";
+        description = "How a running guest is backed up.";
+      };
+      compress = mkOption {
+        type = types.enum [
+          "zstd"
+          "lzo"
+          "gzip"
+          "0"
+        ];
+        default = "zstd";
+        description = "Archive compression (0: none).";
+      };
+      keep = lib.genAttrs [ "last" "hourly" "daily" "weekly" "monthly" "yearly" ] (
+        k:
+        mkOption {
+          type = types.nullOr types.ints.positive;
+          default = null;
+          description = "Archives to keep: ${k}.";
+        }
+      );
+    };
+  };
+
   nic = types.submodule {
     options = {
       name = mkOption {
@@ -441,6 +492,11 @@ in
       type = types.attrsOf node;
       default = { };
       description = "Cluster nodes by name.";
+    };
+    backups = mkOption {
+      type = types.attrsOf backup;
+      default = { };
+      description = "Backup jobs by ID.";
     };
     sdn = {
       zones = mkOption {

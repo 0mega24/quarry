@@ -1,0 +1,112 @@
+{
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_backup_job": {
+      "nightly": {
+        "compress": "zstd",
+        "depends_on": [
+          "proxmox_virtual_environment_container.a"
+        ],
+        "id": "nightly",
+        "mode": "snapshot",
+        "prune_backups": {
+          "keep-daily": "7",
+          "keep-last": "3",
+          "keep-weekly": "4"
+        },
+        "schedule": "02:30",
+        "storage": "local",
+        "vmid": [
+          "201"
+        ]
+      },
+      "weekly": {
+        "all": true,
+        "compress": "zstd",
+        "id": "weekly",
+        "mode": "stop",
+        "schedule": "sun 04:00",
+        "storage": "local"
+      }
+    },
+    "proxmox_storage_zfspool": {
+      "tank": {
+        "content": [
+          "rootdir"
+        ],
+        "id": "tank",
+        "zfs_pool": "tank"
+      }
+    },
+    "proxmox_virtual_environment_container": {
+      "a": {
+        "cpu": {
+          "cores": 1
+        },
+        "disk": {
+          "datastore_id": "local",
+          "size": 8
+        },
+        "features": {
+          "nesting": true
+        },
+        "initialization": {
+          "hostname": "a",
+          "ip_config": []
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "operating_system"
+          ],
+          "prevent_destroy": true
+        },
+        "memory": {
+          "dedicated": 512,
+          "swap": 0
+        },
+        "migrate": true,
+        "mount_point": [],
+        "network_interface": [],
+        "node_name": "pve-1",
+        "operating_system": {
+          "template_file_id": "${proxmox_virtual_environment_file.tmpl-a.id}",
+          "type": "nixos"
+        },
+        "start_on_boot": true,
+        "started": true,
+        "tags": [],
+        "unprivileged": true,
+        "vm_id": 201
+      }
+    },
+    "proxmox_virtual_environment_file": {
+      "tmpl-a": {
+        "content_type": "vztmpl",
+        "datastore_id": "local",
+        "lifecycle": {
+          "ignore_changes": [
+            "source_file"
+          ]
+        },
+        "node_name": "pve-1",
+        "source_file": {
+          "file_name": "quarry-a-seed",
+          "path": "/nix/store/00000000000000000000000000000000-image/seed"
+        }
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}

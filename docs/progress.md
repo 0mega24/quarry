@@ -8,3 +8,4 @@
 - 2026-12-08: M3 storage, moves, replication and HA (branch m3-storage-ha): storage pools as checked data, migrate on node change, vm disk move, ZFS replication jobs, HA resource and node-affinity rule; e2e lxc, vm and ha green on the testbed.
 - 2026-12-08: dev shell without cgo (go test works on dev-02); testbed nodes source the sdn network file; Proxmox API probe on the testbed (SDN VXLAN, node network, backup job, volume move, migrations across storage types), findings in known-issues.
 - 2026-12-08: M4 step 1, networks as data (branch m4-network): SDN zones, vnets, subnets; node bridges, bonds, VLANs; guard against node network and guest changes in one plan; e2e net green.
+- 2026-12-08: M4 step 2, backup jobs as data (branch m4-backup); e2e lxc and vm check the job; the e2e run check waits for the cluster list.

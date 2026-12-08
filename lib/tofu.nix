@@ -177,6 +177,23 @@ let
       depends_on = [ "proxmox_sdn_applier.quarry" ];
     };
 
+  backupJob =
+    id: b:
+    {
+      inherit id;
+      inherit (b) schedule mode compress;
+      storage = storageRef b.storage;
+    }
+    # Left out when empty: Proxmox then reports its own default, which would plan as a change.
+    // lib.optionalAttrs (nonNull b.keep != { }) {
+      prune_backups = lib.mapAttrs' (k: v: lib.nameValuePair "keep-${k}" (toString v)) (nonNull b.keep);
+    }
+    // lib.optionalAttrs b.all { all = true; }
+    // lib.optionalAttrs (b.guests != [ ]) {
+      vmid = map (g: toString cfg.guests.${g}.vmid) b.guests;
+      depends_on = map (g: guestResource g cfg.guests.${g}) b.guests;
+    };
+
   container =
     name: g:
     {
@@ -347,6 +364,7 @@ let
             ];
           }
     );
+    proxmox_backup_job = lib.mapAttrs backupJob cfg.backups;
     proxmox_sdn_zone_simple = zonesOf "simple";
     proxmox_sdn_zone_vlan = zonesOf "vlan";
     proxmox_sdn_zone_vxlan = zonesOf "vxlan";

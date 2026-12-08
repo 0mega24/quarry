@@ -107,6 +107,24 @@ let
       )
     );
 
+  backupErrors =
+    id: b:
+    let
+      st = cfg.storage.${b.storage} or null;
+    in
+    (
+      if st == null then
+        [ "backup ${id}: storage ${b.storage} is not in quarry.storage" ]
+      else
+        lib.optional (
+          !lib.elem "backup" st.content
+        ) "backup ${id}: storage ${b.storage} does not allow backup"
+    )
+    ++ map (g: "backup ${id}: guest ${g} is not in quarry.guests") (
+      lib.filter (g: !cfg.guests ? ${g}) b.guests
+    )
+    ++ lib.optional (b.guests == [ ] && !b.all) "backup ${id}: name guests or set all";
+
   zones = lib.mapAttrsToList (id: z: z // { inherit id; }) cfg.sdn.zones;
   vnets = lib.mapAttrsToList (id: v: v // { inherit id; }) cfg.sdn.vnets;
 
@@ -166,6 +184,7 @@ lib.concatMap (
 ++ lib.concatMap haErrors guests
 ++ lib.concatMap nicVnetErrors guests
 ++ lib.concatMap zoneErrors zones
+++ lib.concatLists (lib.mapAttrsToList backupErrors cfg.backups)
 ++ lib.concatMap vnetErrors vnets
 ++ lib.concatMap (
   st:
