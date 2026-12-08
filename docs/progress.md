@@ -6,3 +6,4 @@
 - 2026-12-07: walkthrough example + recorded deck; M2 (minimal) on branch m2-vm: NixOS VMs from a qcow2 seed (UEFI, cloud-init, data disks), VMID takeover guard, key trimming; make test 12/12, make e2e (lxc + vm) green on dev-02.
 - 2026-12-07: CLI rewritten in Go with cobra (branch go-cli, on m2-vm); same commands, exit codes and guards; go test + make test green; make e2e (lxc + vm) green on dev-02 with the Go binary.
 - 2026-12-08: M3 storage, moves, replication and HA (branch m3-storage-ha): storage pools as checked data, migrate on node change, vm disk move, ZFS replication jobs, HA resource and node-affinity rule; e2e lxc, vm and ha green on the testbed.
+- 2026-12-08: dev shell without cgo (go test works on dev-02); testbed nodes source the sdn network file; Proxmox API probe on the testbed (SDN VXLAN, node network, backup job, volume move, migrations across storage types), findings in known-issues.
