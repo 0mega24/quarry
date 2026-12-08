@@ -340,3 +340,38 @@ func TestImportUpdates(t *testing.T) {
 		t.Errorf("importUpdates() = %v", got)
 	}
 }
+
+func TestUnreadKeys(t *testing.T) {
+	one, zero, kvm := 1, 0, "kvm64"
+	ctData := guestValues{}
+	ctData.CPU.Cores, ctData.Memory.Swap = &one, &zero
+	vmData := guestValues{}
+	vmData.Agent.Enabled = new(bool)
+	tests := []struct {
+		name string
+		typ  string
+		live map[string]string
+		data guestValues
+		want []string
+	}{
+		{"container matches", ct, map[string]string{"cores": "1", "swap": "0"}, ctData, nil},
+		{"container cores unset", ct, map[string]string{"swap": "0"}, ctData, []string{"cores: live unset, data 1"}},
+		{"container swap unset", ct, map[string]string{"cores": "1"}, ctData, []string{"swap: live unset, data 0"}},
+		{"vm matches", vm, map[string]string{"cpu": "qemu64", "balloon": "0", "agent": "0"}, vmData, nil},
+		{"vm cpu flags", vm, map[string]string{"cpu": "cputype=qemu64,flags=+aes", "balloon": "0", "agent": "enabled=0"}, vmData, nil},
+		{"vm cpu unset", vm, map[string]string{"balloon": "0", "agent": "0"}, vmData, []string{"cpu: live unset, data qemu64"}},
+		{"vm balloon unset", vm, map[string]string{"cpu": "qemu64", "agent": "0"}, vmData, []string{"balloon: live unset, data 0"}},
+		{"vm agent unset", vm, map[string]string{"cpu": "qemu64", "balloon": "0"}, vmData, []string{"agent: live unset, data 0"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := unreadKeys(tt.typ, tt.live, tt.data); !slices.Equal(got, tt.want) {
+				t.Errorf("unreadKeys() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	vmData.CPU.Type = &kvm
+	if got := unreadKeys(vm, map[string]string{"cpu": "kvm64", "balloon": "0", "agent": "0"}, vmData); got != nil {
+		t.Errorf("unreadKeys() with the data's cpu type = %q, want none", got)
+	}
+}

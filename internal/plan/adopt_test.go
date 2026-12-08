@@ -179,11 +179,13 @@ func TestAdoptUnmatched(t *testing.T) {
 	g := testbedVM()
 	delete(g.Config, "balloon")
 	delete(g.Config, "cpu")
+	delete(g.Config, "agent")
 	g.Config["description"] = "made by hand"
 	g.Config["net0"] = "virtio=02:00:00:00:02:42,bridge=vmbr1,tag=5"
 	g.HA["failback"] = "0"
 	nix, unmatched := adoptData(g)
 	want := []string{
+		"agent: unset; quarry sets agent=0 or 1",
 		"balloon: unset (Proxmox balloons the memory); quarry sets balloon=0",
 		"cpu: unset (Proxmox runs kvm64); quarry sets qemu64",
 		"description: made by hand",
@@ -197,8 +199,17 @@ func TestAdoptUnmatched(t *testing.T) {
 	head := "# quarry adopt quarry-pve-1/242: the live guest as quarry data.\n" +
 		"# Unmatched: live keys quarry cannot express. The import plan changes or refuses them;\n" +
 		"# change the guest (or accept the change) before adoption.\n" +
-		"#   balloon: unset (Proxmox balloons the memory); quarry sets balloon=0\n"
+		"#   agent: unset; quarry sets agent=0 or 1\n"
 	if len(nix) < len(head) || nix[:len(head)] != head {
 		t.Errorf("adoptData() starts with\n%s\nwant\n%s", nix[:min(len(nix), len(head))], head)
+	}
+}
+
+func TestAdoptUnsetSwap(t *testing.T) {
+	g := testbedContainer()
+	delete(g.Config, "swap")
+	_, unmatched := adoptData(g)
+	if want := []string{"swap: unset (Proxmox gives 512); quarry sets a number"}; !slices.Equal(unmatched, want) {
+		t.Errorf("unmatched = %q, want %q", unmatched, want)
 	}
 }

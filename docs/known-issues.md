@@ -33,10 +33,10 @@ quarry's import guard accepts exactly these values (`importDefaults` in internal
 plans again with them in `ignore_changes`, and after the apply writes them into the state
 (`fill.json`, `tofu state push`). bpg reads an unset container console as its defaults on every
 refresh; quarry has no console option, so an adopted container keeps its console
-(`ignore_changes`). bpg reads an unset VM `cpu` as qemu64 and an unset `balloon` as 0, but Proxmox
-runs kvm64 and balloons; quarry adopt lists both as unmatched, because the guard cannot see them. A
-container with cores 1 and one with no cores set look the same to the guard; quarry adopt lists an
-unset cores.
+(`ignore_changes`). bpg reads an unset VM `cpu` as qemu64, an unset `balloon` as 0, an unset
+container `cores` and `swap` as 0, but Proxmox runs kvm64, balloons, gives all cores and 512 MiB
+swap. The import plan cannot show these, so quarry plan reads them through the API first and
+refuses an unset one (`unreadKeys`); quarry adopt lists them as unmatched.
 
 ## Node settings stay when removed from the data
 Destroying `proxmox_virtual_environment_dns`, `_time`, `_hosts` or `proxmox_apt_*` only drops it

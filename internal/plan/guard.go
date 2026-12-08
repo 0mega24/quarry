@@ -437,3 +437,48 @@ func kindName(t string) string {
 	}
 	return "vm"
 }
+
+// guestValues are the values of a guest resource in the config that unreadKeys compares.
+type guestValues struct {
+	CPU struct {
+		Cores *int    `json:"cores"`
+		Type  *string `json:"type"`
+	} `json:"cpu"`
+	Memory struct {
+		Swap *int `json:"swap"`
+	} `json:"memory"`
+	Agent struct {
+		Enabled *bool `json:"enabled"`
+	} `json:"agent"`
+}
+
+// unreadKeys compares the live config keys that bpg reads as its default when they are unset with
+// the data. Proxmox runs another value for an unset key (all cores, swap 512, kvm64, ballooning,
+// no agent setting), and the import plan cannot show the difference: the apply would write it.
+func unreadKeys(typ string, live map[string]string, data guestValues) []string {
+	var diffs []string
+	check := func(key, got, want string) {
+		if got != want {
+			diffs = append(diffs, fmt.Sprintf("%s: live %s, data %s", key, orUnset(got), want))
+		}
+	}
+	str := func(p *int) string {
+		if p == nil {
+			return "unset"
+		}
+		return strconv.Itoa(*p)
+	}
+	if typ == containerType {
+		check("cores", live["cores"], str(data.CPU.Cores))
+		check("swap", live["swap"], str(data.Memory.Swap))
+		return diffs
+	}
+	cpuType := "qemu64" // what bpg writes for a null type
+	if data.CPU.Type != nil {
+		cpuType = *data.CPU.Type
+	}
+	check("cpu", props(live["cpu"], "cputype")["cputype"], cpuType)
+	check("balloon", live["balloon"], "0")
+	check("agent", props(live["agent"], "enabled")["enabled"], map[bool]string{true: "1", false: "0"}[data.Agent.Enabled != nil && *data.Agent.Enabled])
+	return diffs
+}

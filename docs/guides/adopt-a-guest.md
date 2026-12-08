@@ -54,7 +54,12 @@ resource and rule, and the replication jobs. No seed image is uploaded. Each of 
 exist as the data says, or OpenTofu stops the import.
 
 Before OpenTofu plans, quarry checks each guest it imports for the first time: the VMID must be in
-use, on the node and of the kind the data says.
+use, on the node and of the kind the data says. quarry also reads the keys that bpg reads as its
+default when they are unset, and refuses a guest where one of them is unset or differs from the
+data: container `cores` and `swap`, VM `cpu`, `balloon` and `agent`. Proxmox runs another value
+for an unset key (all cores, kvm64, ballooning), and the import plan cannot show it. Set the key on
+the guest, for example `pct set 241 --cores 1 --swap 0` or `qm set 242 --cpu kvm64 --balloon 0
+--agent 0`.
 
 The plan must import and change nothing. A plan that imports an object and also changes it is
 refused, with the attributes that differ. Fix the data, or the guest, and plan again.

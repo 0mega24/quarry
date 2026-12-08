@@ -317,6 +317,9 @@ func (a *adopter) container(name string) {
 		a.miss("cores: unset (all node cores); quarry sets a number")
 	}
 	a.number("memory", "memoryMiB", "512")
+	if _, ok := a.cfg["swap"]; !ok {
+		a.miss("swap: unset (Proxmox gives 512); quarry sets a number")
+	}
 	a.number("swap", "swapMiB", "512")
 	unpriv, _ := a.take("unprivileged")
 	w.set("unprivileged", strconv.FormatBool(unpriv == "1"))
@@ -405,7 +408,10 @@ func (a *adopter) vm(name string) {
 	} else {
 		a.miss("cpu: unset (Proxmox runs kvm64); quarry sets qemu64")
 	}
-	agent, _ := a.take("agent")
+	agent, ok := a.take("agent")
+	if !ok {
+		a.miss("agent: unset; quarry sets agent=0 or 1")
+	}
 	p := a.opts("agent", agent, "enabled", "fstrim_cloned_disks", "type")
 	if p["fstrim_cloned_disks"] == "1" || (p["type"] != "" && p["type"] != "virtio") {
 		a.miss("agent: %s", agent)

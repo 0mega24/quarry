@@ -321,6 +321,35 @@ func (w Work) checkAdoptions(ctx context.Context, config []byte) error {
 	if errs := adoptionErrors(cfg.Import, inState, live); len(errs) > 0 {
 		return fmt.Errorf("refusing to adopt:\n  %s", strings.Join(errs, "\n  "))
 	}
+	var res struct {
+		Resource map[string]map[string]json.RawMessage `json:"resource"`
+	}
+	if err := json.Unmarshal(config, &res); err != nil {
+		return fmt.Errorf("read %s: %w", configFile, err)
+	}
+	var diffs []string
+	for _, imp := range cfg.Import {
+		typ, name, _ := strings.Cut(imp.To, ".")
+		if (typ != containerType && typ != vmType) || inState[imp.To] {
+			continue
+		}
+		var data guestValues
+		if err := json.Unmarshal(res.Resource[typ][name], &data); err != nil {
+			return fmt.Errorf("read %s of %s: %w", configFile, imp.To, err)
+		}
+		node, vmid, _ := strings.Cut(imp.ID, "/")
+		conf, err := getMap(ctx, api, fmt.Sprintf("/nodes/%s/%s/%s/config", node, map[string]string{containerType: "lxc", vmType: "qemu"}[typ], vmid))
+		if err != nil {
+			return err
+		}
+		for _, d := range unreadKeys(typ, conf, data) {
+			diffs = append(diffs, fmt.Sprintf("guest %s: %s", name, d))
+		}
+	}
+	if len(diffs) > 0 {
+		return fmt.Errorf("refusing to adopt: the live guest differs from the data in keys that bpg reads as its default when unset, "+
+			"so the import plan cannot show it; set them on the guest (pct set, qm set) or change the data:\n  %s", strings.Join(diffs, "\n  "))
+	}
 	return nil
 }
 
