@@ -51,7 +51,12 @@ OpenTofu.
   Proxmox then owns where the guest runs: `node` is only where it is created, and a failover is
   no change for quarry. Replication jobs keep the direction Proxmox gives them after a failover.
 - Existing objects are adopted with import blocks; adoption must plan zero changes.
-- Node network changes never apply in the same run as guest changes (M3).
+- Node interfaces quarry names (`nodes.<n>.network`: bridges, bonds, VLANs) are created and changed
+  by it; the others (vmbr0, the NICs) stay as they are. A plan that changes node interfaces and
+  guests together is refused: apply the network change alone first.
+- SDN zones (simple, vlan, vxlan), vnets and subnets are data. One SDN apply runs after any change
+  to them, and guests on a vnet are made after it. A guest NIC names a vnet as its bridge; the
+  vnet's zone must be on the guest's node.
 - Provider settings come from the environment (`PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN`,
   `PROXMOX_VE_INSECURE`), never from the data.
 
