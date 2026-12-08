@@ -103,10 +103,51 @@ let
   };
 
   node = types.submodule {
-    options.network = mkOption {
-      type = nodeNetwork;
-      default = { };
-      description = "Node interfaces quarry manages.";
+    options = {
+      network = mkOption {
+        type = nodeNetwork;
+        default = { };
+        description = "Node interfaces quarry manages.";
+      };
+      dns = mkOption {
+        type = types.nullOr (
+          types.submodule {
+            options = {
+              domain = mkOption {
+                type = types.str;
+                description = "Search domain.";
+              };
+              servers = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                description = "Name servers, at most 3.";
+              };
+            };
+          }
+        );
+        default = null;
+        description = "The node's resolver; null leaves it alone.";
+      };
+      timeZone = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "Europe/Berlin";
+        description = "The node's time zone; null leaves it alone.";
+      };
+      hosts = mkOption {
+        type = types.nullOr (types.attrsOf (types.listOf types.str));
+        default = null;
+        description = "The whole /etc/hosts, address to names; null leaves it alone. It must name the node.";
+      };
+      apt = mkOption {
+        type = types.attrsOf types.bool;
+        default = { };
+        example = {
+          no-subscription = true;
+          enterprise = false;
+        };
+        description = "Standard Proxmox apt repositories by handle: added and on, or off.";
+      };
     };
   };
 

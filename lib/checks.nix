@@ -153,6 +153,39 @@ let
     "PVEVMUser"
   ];
 
+  # The handles Proxmox VE 9 offers in /nodes/<node>/apt/repositories.
+  aptHandles = [
+    "enterprise"
+    "no-subscription"
+    "test"
+  ]
+  ++
+    lib.concatMap
+      (
+        c:
+        map (k: "ceph-${c}-${k}") [
+          "enterprise"
+          "no-subscription"
+          "test"
+        ]
+      )
+      [
+        "squid"
+        "tentacle"
+        "umbrella"
+      ];
+
+  nodeErrors =
+    name: n:
+    lib.optional (n.dns != null && lib.length n.dns.servers > 3) "node ${name}: at most 3 dns servers"
+    ++ lib.optional (
+      n.hosts != null && !lib.elem name (lib.concatLists (lib.attrValues n.hosts))
+    ) "node ${name}: hosts must name the node itself, or the cluster cannot find it"
+    ++ map (
+      h:
+      "node ${name}: apt repository ${h} is not a standard repository (${lib.concatStringsSep ", " aptHandles})"
+    ) (lib.filter (h: !lib.elem h aptHandles) (lib.attrNames n.apt));
+
   accessErrors =
     let
       a = cfg.access;
@@ -264,6 +297,7 @@ lib.concatMap (
 ++ lib.concatMap zoneErrors zones
 ++ lib.concatLists (lib.mapAttrsToList backupErrors cfg.backups)
 ++ accessErrors
+++ lib.concatLists (lib.mapAttrsToList nodeErrors cfg.nodes)
 ++ lib.concatMap (
   g: lib.optionals (g.firewall != null) (ruleErrors "guest ${g.name}" g.firewall.rules)
 ) guests
