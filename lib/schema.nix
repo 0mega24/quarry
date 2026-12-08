@@ -490,6 +490,11 @@ let
         default = [ ];
         description = "Proxmox tags.";
       };
+      pool = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "A pool from quarry.access.pools that the guest is in.";
+      };
       firewall = mkOption {
         type = types.nullOr (
           types.submodule {
@@ -567,6 +572,102 @@ in
       type = types.attrsOf node;
       default = { };
       description = "Cluster nodes by name.";
+    };
+    access = {
+      roles = mkOption {
+        type = types.attrsOf (types.listOf types.str);
+        default = { };
+        description = "Roles by ID, each a list of privileges (VM.Audit, Datastore.Allocate, ...).";
+      };
+      groups = mkOption {
+        type = types.attrsOf (
+          types.submodule {
+            options.comment = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "Shown in the web UI.";
+            };
+          }
+        );
+        default = { };
+        description = "User groups by ID.";
+      };
+      users = mkOption {
+        type = types.attrsOf (
+          types.submodule {
+            options = {
+              groups = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                description = "Groups from quarry.access.groups.";
+              };
+              comment = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "Shown in the web UI.";
+              };
+              email = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "Email address.";
+              };
+              enable = mkOption {
+                type = types.bool;
+                default = true;
+                description = "Allow the user to log in.";
+              };
+            };
+          }
+        );
+        default = { };
+        description = "Users by ID (name@realm). No passwords: users log in through their realm.";
+      };
+      acls = mkOption {
+        type = types.listOf (
+          types.submodule {
+            options = {
+              path = mkOption {
+                type = types.str;
+                description = "What the role applies to: /, /vms/201, /pool/web, /storage/local, ...";
+              };
+              role = mkOption {
+                type = types.str;
+                description = "A built-in role or one from quarry.access.roles.";
+              };
+              user = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "The user it is for.";
+              };
+              group = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "The group it is for.";
+              };
+              propagate = mkOption {
+                type = types.bool;
+                default = true;
+                description = "Apply to everything below the path too.";
+              };
+            };
+          }
+        );
+        default = [ ];
+        description = "Who has which role where.";
+      };
+      pools = mkOption {
+        type = types.attrsOf (
+          types.submodule {
+            options.comment = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "Shown in the web UI.";
+            };
+          }
+        );
+        default = { };
+        description = "Resource pools by ID; a guest names one with pool.";
+      };
     };
     firewall = {
       enable = mkOption {
