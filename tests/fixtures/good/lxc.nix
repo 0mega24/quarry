@@ -2,6 +2,14 @@
 {
   quarry = {
     nodes.pve-1 = { };
+    storage.local = {
+      type = "dir";
+      external = true;
+      content = [
+        "rootdir"
+        "vztmpl"
+      ];
+    };
     guests.web-01 = {
       kind = "lxc";
       node = "pve-1";

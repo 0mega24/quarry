@@ -39,6 +39,17 @@ OpenTofu.
   otherwise takes over the existing guest without an error.
 - A VM disk is copied from the uploaded qcow2 with `import_from` (API only, no SSH to the node).
   Data volumes of a VM are more disks (`scsi1` and up, in path order); the guest's NixOS mounts them.
+- Every storage a guest names is in `quarry.storage`, on the guest's node, with the content the
+  guest needs (lxc: `rootdir`, `vztmpl`; vm: `images`, `import`). quarry creates the storages that
+  are not `external` (dir, NFS, ZFS pool) before the guests that use them.
+- A new `node` migrates the guest (a running container restarts). A new disk storage moves that
+  VM disk. A new storage for a container would replace it, so quarry plan refuses it: move the
+  volume with `pct move-volume`, then change the data.
+- `replicateTo` makes one ZFS replication job per target node. Every disk of the guest must be on a
+  `zfspool` storage that the target has.
+- `ha` puts the guest under the HA manager, with a node-affinity rule when `ha.nodes` is set.
+  Proxmox then owns where the guest runs: `node` is only where it is created, and a failover is
+  no change for quarry. Replication jobs keep the direction Proxmox gives them after a failover.
 - Existing objects are adopted with import blocks; adoption must plan zero changes.
 - Node network changes never apply in the same run as guest changes (M3).
 - Provider settings come from the environment (`PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN`,

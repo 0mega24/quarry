@@ -1,0 +1,124 @@
+{
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_haresource": {
+      "a": {
+        "depends_on": [
+          "proxmox_virtual_environment_container.a"
+        ],
+        "resource_id": "ct:201",
+        "state": "started"
+      }
+    },
+    "proxmox_harule": {
+      "a": {
+        "nodes": {
+          "pve-1": 2,
+          "pve-2": 1
+        },
+        "resources": [
+          "${proxmox_haresource.a.resource_id}"
+        ],
+        "rule": "quarry-a",
+        "strict": false,
+        "type": "node-affinity"
+      }
+    },
+    "proxmox_replication": {
+      "a-pve-2": {
+        "depends_on": [
+          "proxmox_virtual_environment_container.a"
+        ],
+        "id": "201-0",
+        "lifecycle": {
+          "ignore_changes": [
+            "target"
+          ]
+        },
+        "schedule": "*/15",
+        "target": "pve-2",
+        "type": "local"
+      }
+    },
+    "proxmox_storage_zfspool": {
+      "tank": {
+        "content": [
+          "rootdir"
+        ],
+        "id": "tank",
+        "zfs_pool": "tank"
+      }
+    },
+    "proxmox_virtual_environment_container": {
+      "a": {
+        "cpu": {
+          "cores": 1
+        },
+        "disk": {
+          "datastore_id": "${proxmox_storage_zfspool.tank.id}",
+          "size": 8
+        },
+        "features": {
+          "nesting": true
+        },
+        "initialization": {
+          "hostname": "a",
+          "ip_config": []
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "operating_system",
+            "node_name"
+          ],
+          "prevent_destroy": true
+        },
+        "memory": {
+          "dedicated": 512,
+          "swap": 0
+        },
+        "migrate": true,
+        "mount_point": [],
+        "network_interface": [],
+        "node_name": "pve-1",
+        "operating_system": {
+          "template_file_id": "${proxmox_virtual_environment_file.tmpl-a.id}",
+          "type": "nixos"
+        },
+        "start_on_boot": true,
+        "started": true,
+        "tags": [],
+        "unprivileged": true,
+        "vm_id": 201
+      }
+    },
+    "proxmox_virtual_environment_file": {
+      "tmpl-a": {
+        "content_type": "vztmpl",
+        "datastore_id": "local",
+        "lifecycle": {
+          "ignore_changes": [
+            "source_file"
+          ]
+        },
+        "node_name": "pve-1",
+        "source_file": {
+          "file_name": "quarry-a-seed",
+          "path": "/nix/store/00000000000000000000000000000000-image/seed"
+        }
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}

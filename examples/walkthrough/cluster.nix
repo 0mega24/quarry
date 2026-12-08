@@ -2,6 +2,17 @@
 {
   quarry = {
     nodes.quarry-pve-1 = { };
+    # The node's built-in directory storage: Proxmox made it, so quarry only names it.
+    storage.local = {
+      type = "dir";
+      external = true;
+      content = [
+        "images"
+        "rootdir"
+        "vztmpl"
+        "import"
+      ];
+    };
 
     # A NixOS container.
     guests.web-01 = {

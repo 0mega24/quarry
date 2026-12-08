@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End to end on the testbed (run on dev-02, which reaches 10.77.0.31:8006): create a NixOS
-# VM, check it runs, check a second plan is empty, check the destroy guard, destroy it.
+# VM, check it runs, check a second plan is empty, move it, check the destroy guard, destroy it.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -29,20 +29,33 @@ expect() {
   "$@" || got=$?
   [[ $got == "$want" ]] || { echo "FAIL: '$*' exited $got, want $want"; exit 1; }
 }
-status() {
-  curl -fsSk -H "Authorization: PVEAPIToken=$token" \
-    "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-1/qemu/202/status/current" | jq -r .data.status
+# guest FIELD: a field of VM 202 from the cluster list, on whatever node it is; fails if it is gone.
+guest() {
+  curl -fsSk -H "Authorization: PVEAPIToken=$token" "${PROXMOX_VE_ENDPOINT}api2/json/cluster/resources?type=vm" |
+    jq -er ".data[] | select(.vmid == 202) | .$1"
+}
+status() { guest status; }
+# running_on NODE: wait up to a minute until the guest runs on NODE (the cluster list lags a little).
+running_on() {
+  for _ in $(seq 30); do
+    [[ $(guest node) == "$1" && $(status) == running ]] && return
+    sleep 2
+  done
+  return 1
 }
 
 # A failed earlier run can leave VM 202 behind; the testbed's VMID 202 belongs to this test.
 api() { curl -fsSk -H "Authorization: PVEAPIToken=$token" "$@"; }
 if status >/dev/null 2>&1; then
   echo "removing VM 202 left by an earlier run"
-  api -X POST "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-1/qemu/202/status/stop" >/dev/null || true
+  api -X POST "${PROXMOX_VE_ENDPOINT}api2/json/nodes/$(guest node)/qemu/202/status/stop" >/dev/null || true
+  node=$(guest node)
   sleep 10
-  api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-1/qemu/202?purge=1" >/dev/null
+  api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/nodes/$node/qemu/202?purge=1" >/dev/null
   sleep 10
 fi
+# ... and its storage, which a new run creates again.
+api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-vm" >/dev/null 2>&1 || true
 
 echo "== 1. create"
 expect 2 plan ""
@@ -56,13 +69,33 @@ echo "== 1b. a plan with no state may not take over the guest by its VMID"
 ) || exit 1
 echo "== 2. it runs"
 [[ $(status) == running ]] || { echo "FAIL: VM 202 is not running"; exit 1; }
+echo "== 2b. quarry made the storage e2e-vm and the data disk is on it"
+api "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-vm" | jq -e '.data.type == "zfspool"' >/dev/null ||
+  { echo "FAIL: storage e2e-vm is missing"; exit 1; }
+api "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-1/storage/e2e-vm/content" |
+  jq -e '[.data[].volid] | any(startswith("e2e-vm:") and contains("-202-"))' >/dev/null ||
+  { echo "FAIL: no disk of 202 on e2e-vm"; exit 1; }
 echo "== 3. a second plan has no change"
 expect 0 plan ""
-echo "== 4. removing it without quarry.retired is refused"
+echo "== 4. a new node migrates the VM with its disks"
+expect 2 plan "node = \"quarry-pve-2\";"
+"$quarry" apply
+running_on quarry-pve-2 || { echo "FAIL: VM 202 is not running on quarry-pve-2"; exit 1; }
+expect 0 plan "node = \"quarry-pve-2\";"
+echo "== 4b. a new data storage moves the disk"
+expect 2 plan "node = \"quarry-pve-2\"; dataStorage = \"local\";"
+"$quarry" apply
+api "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-2/qemu/202/config" | jq -e '.data.scsi1 | startswith("local:")' >/dev/null ||
+  { echo "FAIL: scsi1 of 202 is not on local"; exit 1; }
+expect 0 plan "node = \"quarry-pve-2\"; dataStorage = \"local\";"
+echo "== 5. removing it without quarry.retired is refused"
 expect 1 plan "guest = false;"
-echo "== 5. retired and removed: destroyed"
+echo "== 6. retired and removed: destroyed"
 expect 2 plan "guest = false; retired = [ \"e2e-vm-01\" ];"
 "$quarry" apply
 if status >/dev/null 2>&1; then echo "FAIL: VM 202 still exists"; exit 1; fi
+if api "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-vm" >/dev/null 2>&1; then
+  echo "FAIL: storage e2e-vm still exists"; exit 1
+fi
 rm -rf "$QUARRY_DIR"
 echo "e2e vm: ok"
