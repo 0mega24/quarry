@@ -17,7 +17,8 @@ These look at several options together. quarry reports all of them at once.
 | Nodes | a guest, storage, SDN zone or HA rule that names a node not in `quarry.nodes` |
 | Uniqueness | two guests with the same VMID, MAC address or static IP address |
 | Storage | a guest disk on a storage that is not in `quarry.storage`, not on the guest's node, or does not allow that content (`rootdir`, `images`, `vztmpl`, `import`); a storage of a type without its required fields (NFS needs `server` and `export`, ZFS needs `pool`, directory needs `path`) |
-| Mounts | a mount path that is not absolute; a VM with more than one mount where a mount has no `slot`; two mounts with the same slot |
+| Mounts | a mount path that is not absolute; a VM with more than one mount where a mount has no `slot`; two disks on the same bus and slot; a slot over the bus limit |
+| VM options | disk bus, serial, format, cache or ssd on a container; a disk format on block storage; ssd on virtio; `cpuType`, `guestAgent` or `cloudInitUser` on a container |
 | Replication and HA | a replication target that is the guest's own node or not a known node; a replicated disk that is not on ZFS, or on a ZFS storage the target does not have |
 | SDN | a zone or vnet ID longer than 8 characters; a VLAN zone without a bridge; a VXLAN zone without peers; a vnet in an unknown zone, or without a tag in a VLAN or VXLAN zone; a guest NIC on a vnet whose zone is not on the guest's node |
 | Firewall | a rule that names a security group or IP set that does not exist; a rule with neither an action nor a group |
@@ -33,7 +34,7 @@ These read the saved plan, because only the plan knows what OpenTofu is about to
 |---|---|
 | A guest is destroyed or replaced only if its name is in `quarry.retired` | A guest removed from the data by mistake would be destroyed with its disks. |
 | A new guest may not use a VMID that is in use in the cluster | The provider would take the existing guest over without an error. |
-| A plan may not detach a disk from an existing VM | A removed mount or a changed slot detaches the disk, and its data goes with it. |
+| A plan may not detach a disk from an existing VM | A removed mount, or a changed bus or slot, detaches the disk, and its data goes with it. |
 | Node network changes and guest changes are planned apart | Reloading a node's network can cut it off while guests are made on it. |
 | Moves the provider cannot make go through `quarry move` first | The provider would replace a container to move its volume, or migrate a VM without its storage change. |
 

@@ -65,6 +65,8 @@ starts. See [the traced run](../deploy-trace.md).
 ## What you get
 
 - The root disk is a copy of the seed image, grown to `sizeGiB` on the first boot.
-- Each mount is one more empty disk, `scsi1` and up. NixOS formats and mounts it (above). With more
-  than one mount, give each a `slot`; see [Disks and file systems](disks-and-filesystems.md).
-- A VM must run the QEMU guest agent: `quarry apply` waits for it.
+- Each mount is one more empty disk, `scsi1` and up (other buses: [VM disks](vm-disks.md)).
+  NixOS formats and mounts it (above). With more than one mount, give each a `slot`; see
+  [Disks and file systems](disks-and-filesystems.md).
+- `quarry apply` waits for the QEMU guest agent. An image without one sets `guestAgent = false`
+  ([non-NixOS VMs](non-nixos-vm.md)).

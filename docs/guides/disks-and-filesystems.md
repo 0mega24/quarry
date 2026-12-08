@@ -59,8 +59,12 @@ disko.devices.disk.data = {
 };
 ```
 
+How each disk shows to the guest (scsi, virtio or sata; a serial; cache; ssd) is in
+[VM disks](vm-disks.md).
+
 ## The VM root file system
 
 The root disk is a copy of the seed image, so its file system is the one the image was built
-with: ext4, labelled `nixos`, grown to `sizeGiB` on the first boot. A root on xfs or btrfs is
-planned (`quarry.vm.rootFsType`, decision 0005).
+with, grown to `sizeGiB` on the first boot. It is ext4 unless the guest's NixOS config sets
+`quarry.vm.rootFsType = "xfs";` or `"btrfs"` (with subvolumes `@`, `@nix` and `@home`); see
+[The root file system of a VM](vm-root-file-system.md).
