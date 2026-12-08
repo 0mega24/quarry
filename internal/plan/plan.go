@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // The files in the work folder. main.tf.json and the state are OpenTofu's; the plan and its hash
@@ -40,6 +41,14 @@ type Work struct {
 // Plan builds the config with `nix build NIXARGS...`, plans it, and saves the plan when it has
 // changes and passes the guards. It reports whether a plan with changes was saved.
 func (w Work) Plan(ctx context.Context, nixArgs []string) (bool, error) {
+	if err := os.MkdirAll(w.Dir, 0o755); err != nil {
+		return false, fmt.Errorf("make the work folder: %w", err)
+	}
+	unlock, err := w.lock()
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
 	// An apply that stopped before its fill leaves fill.json. The fill goes first: else the plan
 	// updates the noise of the imported guests, and bpg restarts them.
 	if err := w.fillState(ctx); err != nil {
@@ -57,9 +66,6 @@ func (w Work) Plan(ctx context.Context, nixArgs []string) (bool, error) {
 	config, err := os.ReadFile(src)
 	if err != nil {
 		return false, fmt.Errorf("read the built config: %w", err)
-	}
-	if err := os.MkdirAll(w.Dir, 0o755); err != nil {
-		return false, fmt.Errorf("make the work folder: %w", err)
 	}
 	if err := os.WriteFile(w.path(configFile), config, 0o644); err != nil {
 		return false, fmt.Errorf("write %s: %w", configFile, err)
@@ -97,9 +103,18 @@ func (w Work) Plan(ctx context.Context, nixArgs []string) (bool, error) {
 
 // Apply applies the saved plan, only if main.tf.json is still the config it was made from.
 func (w Work) Apply(ctx context.Context) error {
+	noPlan := errors.New("no saved plan with changes; run quarry plan first")
+	unlock, err := w.lock()
+	if errors.Is(err, os.ErrNotExist) {
+		return noPlan
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	want, err := os.ReadFile(w.path(hashFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return errors.New("no saved plan with changes; run quarry plan first")
+		return noPlan
 	}
 	if err != nil {
 		return fmt.Errorf("read %s: %w", hashFile, err)
@@ -199,19 +214,32 @@ func (w Work) fillState(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	filled, err := fillAttributes([]byte(pulled), fills)
+	filled, hit, err := fillAttributes([]byte(pulled), fills)
 	if err != nil {
 		return err
 	}
-	const name = "filled.tfstate"
-	if err := os.WriteFile(w.path(name), filled, 0o600); err != nil {
+	if hit {
+		if err := w.pushState(ctx, "filled.tfstate", filled); err != nil {
+			return fmt.Errorf("%w; do not apply a plan that updates the imported guests: bpg would restart them", err)
+		}
+		// A state that OpenTofu cannot read stops every later plan: put the pulled one back.
+		if _, err := w.output(ctx, "tofu", "-chdir="+w.Dir, "show", "-json"); err != nil {
+			if perr := w.pushState(ctx, "pulled.tfstate", []byte(pulled), "-force"); perr != nil {
+				return fmt.Errorf("the filled state does not read (%w), and putting the pulled state back failed: %w", err, perr)
+			}
+			return fmt.Errorf("the filled state does not read (%w); the state before the fill is back, and %s stays", err, fillFile)
+		}
+	}
+	return os.Remove(w.path(fillFile))
+}
+
+// pushState writes a state to the work folder as name and pushes it with tofu state push ARGS.
+func (w Work) pushState(ctx context.Context, name string, state []byte, args ...string) error {
+	if err := os.WriteFile(w.path(name), state, 0o600); err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
 	}
 	defer os.Remove(w.path(name))
-	if err := w.run(ctx, "tofu", "-chdir="+w.Dir, "state", "push", name); err != nil {
-		return fmt.Errorf("%w; do not apply a plan that updates the imported guests: bpg would restart them", err)
-	}
-	return os.Remove(w.path(fillFile))
+	return w.run(ctx, "tofu", append([]string{"-chdir=" + w.Dir, "state", "push"}, append(args, name)...)...)
 }
 
 // tofuPlan saves a plan and reports whether it has changes (tofu's -detailed-exitcode 2).
@@ -467,6 +495,20 @@ func (w Work) writeMoves(saved savedMoves) error {
 		return fmt.Errorf("write %s: %w", movesFile, err)
 	}
 	return nil
+}
+
+// lock holds the work folder for one plan or apply, until the returned func runs. Another run in
+// the same folder would change the state between fillState's pull and push.
+func (w Work) lock() (func(), error) {
+	dir, err := os.Open(w.Dir)
+	if err != nil {
+		return nil, fmt.Errorf("open the work folder: %w", err)
+	}
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		dir.Close()
+		return nil, fmt.Errorf("another quarry plan or apply runs in %s: %w", w.Dir, err)
+	}
+	return func() { dir.Close() }, nil
 }
 
 func (w Work) path(name string) string { return filepath.Join(w.Dir, name) }

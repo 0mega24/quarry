@@ -187,10 +187,11 @@ type importChange struct {
 	Address string `json:"address"`
 	Type    string `json:"type"`
 	Change  struct {
-		Actions   []string                   `json:"actions"`
-		Before    map[string]json.RawMessage `json:"before"`
-		After     map[string]json.RawMessage `json:"after"`
-		Importing *struct {
+		Actions      []string                   `json:"actions"`
+		Before       map[string]json.RawMessage `json:"before"`
+		After        map[string]json.RawMessage `json:"after"`
+		AfterUnknown map[string]json.RawMessage `json:"after_unknown"`
+		Importing    *struct {
 			ID string `json:"id"`
 		} `json:"importing"`
 	} `json:"change"`
@@ -247,7 +248,8 @@ func importFills(changes []importChange) map[string]map[string]json.RawMessage {
 		}
 		for _, k := range changedKeys(c) {
 			after, known := c.Change.After[k]
-			if !known || !importNoise(c.Type, k, c.Change.Before[k], after) {
+			// The plan leaves an unknown value out of after; the fill would leave it out of the state.
+			if !known || hasUnknown(c.Change.AfterUnknown[k]) || !importNoise(c.Type, k, c.Change.Before[k], after) {
 				continue
 			}
 			if fills[c.Address] == nil {
@@ -279,6 +281,27 @@ func noiseUpdates(changes []importChange, imports []importBlock) []string {
 		}
 	}
 	return names
+}
+
+// hasUnknown reports a true leaf in an after_unknown value: a value known only after the apply.
+func hasUnknown(v json.RawMessage) bool {
+	var tree any
+	if json.Unmarshal(v, &tree) != nil {
+		return false
+	}
+	var walk func(any) bool
+	walk = func(n any) bool {
+		switch n := n.(type) {
+		case bool:
+			return n
+		case []any:
+			return slices.ContainsFunc(n, walk)
+		case map[string]any:
+			return slices.ContainsFunc(slices.Collect(maps.Values(n)), walk)
+		}
+		return false
+	}
+	return walk(tree)
 }
 
 // importUpdates names the imports that do more than import.
@@ -323,15 +346,17 @@ func holdImports(config []byte, fills map[string]map[string]json.RawMessage) ([]
 }
 
 // fillAttributes writes the values of fills into the resources of a pulled state that have them,
-// with the next serial. A resource not in the state (its import did not run) is left out.
-func fillAttributes(state []byte, fills map[string]map[string]json.RawMessage) ([]byte, error) {
+// with the next serial. A resource not in the state (its import did not run) is left out. It
+// reports whether it filled a resource.
+func fillAttributes(state []byte, fills map[string]map[string]json.RawMessage) ([]byte, bool, error) {
 	var doc map[string]any
 	dec := json.NewDecoder(bytes.NewReader(state))
 	dec.UseNumber()
 	if err := dec.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("read the state: %w", err)
+		return nil, false, fmt.Errorf("read the state: %w", err)
 	}
 	resources, _ := doc["resources"].([]any)
+	hit := false
 	for _, r := range resources {
 		res, _ := r.(map[string]any)
 		fill := fills[fmt.Sprintf("%v.%v", res["type"], res["name"])]
@@ -342,18 +367,23 @@ func fillAttributes(state []byte, fills map[string]map[string]json.RawMessage) (
 		inst, _ := instances[0].(map[string]any)
 		attrs, ok := inst["attributes"].(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("state of %v.%v has no attributes", res["type"], res["name"])
+			return nil, false, fmt.Errorf("state of %v.%v has no attributes", res["type"], res["name"])
 		}
 		for k, v := range fill {
 			attrs[k] = v
 		}
+		hit = true
+	}
+	if !hit {
+		return state, false, nil
 	}
 	serial, err := strconv.ParseInt(fmt.Sprint(doc["serial"]), 10, 64)
 	if err != nil {
-		return nil, fmt.Errorf("state serial: %w", err)
+		return nil, false, fmt.Errorf("state serial: %w", err)
 	}
 	doc["serial"] = serial + 1
-	return json.MarshalIndent(doc, "", "  ")
+	out, err := json.MarshalIndent(doc, "", "  ")
+	return out, err == nil, err
 }
 
 // importDefaults are the values of the blocks that bpg 0.123 leaves out of an imported guest's state

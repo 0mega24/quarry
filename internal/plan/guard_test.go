@@ -256,6 +256,12 @@ func TestImportFills(t *testing.T) {
 	if v := compact(got[ct+".a"]["vm_id"]); v != "241" {
 		t.Errorf("vm_id fill = %s, want the planned 241", v)
 	}
+	// A block with a value known only after the apply is not filled: the fill would leave it out.
+	unknown := changes[1]
+	unknown.Change.AfterUnknown = map[string]json.RawMessage{"cpu": json.RawMessage(`[{"units": true}]`), "agent": json.RawMessage(`[{}]`)}
+	if fill := importFills([]importChange{unknown})[vm+".b"]; fill["cpu"] != nil || fill["agent"] == nil {
+		t.Errorf("importFills() keys = %v, want agent but not cpu", slices.Sorted(maps.Keys(fill)))
+	}
 	// A real change is not filled: the guard refuses it.
 	changes[1].Change.After["memory"] = json.RawMessage(`[{"dedicated": 1024}]`)
 	if _, ok := importFills(changes)[vm+".b"]["memory"]; ok {
@@ -304,9 +310,12 @@ func TestFillAttributes(t *testing.T) {
 		ct + ".a":    {"cpu": json.RawMessage(`[{"cores":1}]`), "vm_id": json.RawMessage(`241`)},
 		vm + ".gone": {"cpu": json.RawMessage(`[{"cores":1}]`)},
 	}
-	filled, err := fillAttributes(state, fills)
-	if err != nil {
-		t.Fatal(err)
+	filled, hit, err := fillAttributes(state, fills)
+	if err != nil || !hit {
+		t.Fatalf("fillAttributes() = %v, %v", hit, err)
+	}
+	if _, hit, _ := fillAttributes(state, map[string]map[string]json.RawMessage{vm + ".gone": nil}); hit {
+		t.Error("fillAttributes() reports a fill for a resource not in the state")
 	}
 	var doc struct {
 		Serial    int `json:"serial"`
