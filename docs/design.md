@@ -45,6 +45,11 @@ OpenTofu.
 - A new `node` migrates the guest (a running container restarts). A new disk storage moves that
   VM disk. A new storage for a container would replace it, so quarry plan refuses it: move the
   volume with `pct move-volume`, then change the data.
+- `replicateTo` makes one ZFS replication job per target node. Every disk of the guest must be on a
+  `zfspool` storage that the target has.
+- `ha` puts the guest under the HA manager, with a node-affinity rule when `ha.nodes` is set.
+  Proxmox then owns where the guest runs: `node` is only where it is created, and a failover is
+  no change for quarry. Replication jobs keep the direction Proxmox gives them after a failover.
 - Existing objects are adopted with import blocks; adoption must plan zero changes.
 - Node network changes never apply in the same run as guest changes (M3).
 - Provider settings come from the environment (`PROXMOX_VE_ENDPOINT`, `PROXMOX_VE_API_TOKEN`,
