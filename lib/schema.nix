@@ -462,6 +462,20 @@ let
         default = 1;
         description = "CPU cores.";
       };
+      cpuType = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "host";
+        description = "VM only: the QEMU CPU type; `host` passes the node's CPU through for nested KVM. Null: the Proxmox default.";
+      };
+      guestAgent = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          VM only: the image runs qemu-guest-agent. Set false for an image without it, or the apply
+          waits for the agent until it times out.
+        '';
+      };
       memoryMiB = mkOption {
         type = types.ints.positive;
         default = 512;
@@ -537,7 +551,12 @@ let
       sshKeys = mkOption {
         type = types.listOf types.str;
         default = [ ];
-        description = "Public keys for root, written at creation.";
+        description = "Public keys for root (a VM: for cloudInitUser), written at creation.";
+      };
+      cloudInitUser = mkOption {
+        type = types.str;
+        default = "root";
+        description = "VM only: the user cloud-init gives sshKeys, for example debian for a Debian cloud image.";
       };
       unprivileged = mkOption {
         type = types.bool;
