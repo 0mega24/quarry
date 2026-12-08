@@ -58,6 +58,10 @@ OpenTofu.
   aliases, IP sets, security groups, cluster rules, and each guest's own policies and rules. A
   guest with a firewall gets the firewall flag on its NICs. Rules that name a group or IP set are
   checked.
+- Access is data (`quarry.access`): roles, groups, users, ACLs and pools; a guest names its pool.
+  An ACL names one user or one group; its role is built in or declared. No passwords and no API
+  tokens: both are secrets that would land in the Nix store or the state, so they wait for the
+  same decision as PBS. A user logs in through another realm or gets a password by hand.
 - Backup jobs are data (`quarry.backups`): schedule, storage, guests by name or all, mode,
   compression, retention. The storage must allow backup content. PBS storage waits for a decision
   on how its password reaches the provider without the Nix store.
