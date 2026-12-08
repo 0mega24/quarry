@@ -219,6 +219,10 @@ let
     }
     // (if g.kind == "lxc" then { container_id = g.vmid; } else { vm_id = g.vmid; });
 
+  # A VM's mounts with their slots; checks.nix makes sure a slot is set when there is more than one.
+  vmMounts =
+    g: lib.mapAttrsToList (_: m: m // { slot = if m.slot == null then 1 else m.slot; }) g.mounts;
+
   withFirewall = lib.filterAttrs (_: g: g.firewall != null) cfg.guests;
 
   acc = cfg.access;
@@ -358,14 +362,14 @@ let
           iothread = true;
         }
       ]
-      ++ lib.imap1 (i: path: {
-        interface = "scsi${toString i}";
-        datastore_id = storageRef g.mounts.${path}.storage;
-        size = g.mounts.${path}.sizeGiB;
-        inherit (g.mounts.${path}) backup;
+      ++ map (m: {
+        interface = "scsi${toString m.slot}";
+        datastore_id = storageRef m.storage;
+        size = m.sizeGiB;
+        inherit (m) backup;
         discard = "on";
         iothread = true;
-      }) (lib.attrNames g.mounts);
+      }) (lib.sort (a: b: a.slot < b.slot) (vmMounts g));
       # The provider types this as a list of objects, so every key is present; null means unset.
       network_device = map (n: {
         inherit (n) bridge mtu;

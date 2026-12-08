@@ -83,6 +83,9 @@ api "${PROXMOX_VE_ENDPOINT}api2/json/cluster/backup/e2e-vm" |
   { echo "FAIL: backup job e2e-vm is missing or wrong"; exit 1; }
 echo "== 3. a second plan has no change"
 expect 0 plan ""
+echo "== 3b. moving the data disk to another slot is refused: it would detach the disk"
+out=$(plan "dataSlot = 2;" 2>&1) && { echo "FAIL: a slot change was planned"; exit 1; }
+grep -q "refusing to detach VM disks" <<<"$out" || { echo "FAIL: no detach refusal:"; tail -5 <<<"$out"; exit 1; }
 echo "== 4. a new node migrates the VM with its disks"
 expect 2 plan "node = \"quarry-pve-2\";"
 "$quarry" apply

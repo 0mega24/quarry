@@ -7,6 +7,8 @@
   guest ? true,
   node ? if test == "ha" then "quarry-pve-2" else "quarry-pve-1",
   dataStorage ? "e2e-${test}",
+  # The data disk's slot (VM only); a change detaches the disk, so plan refuses it.
+  dataSlot ? null,
   retired ? [ ],
 }:
 let
@@ -102,6 +104,7 @@ in
             mounts."/srv/data" = {
               storage = dataStorage;
               sizeGiB = 1;
+              slot = dataSlot;
             };
             nics = [
               {
