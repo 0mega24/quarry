@@ -286,7 +286,28 @@ lib.concatMap (
 ) guests
 ++ lib.concatMap (
   g:
-  map (path: "guest ${g.name}: mount path ${path} must be absolute") (
+  lib.optional
+    (
+      g.kind == "vm"
+      && lib.length (lib.attrNames g.mounts) > 1
+      && lib.any (m: m.slot == null) (lib.attrValues g.mounts)
+    )
+    "guest ${g.name}: give each mount a slot when a VM has more than one (mounts.\"/a\".slot = 1;), so a new mount never renumbers the others"
+  ++ lib.concatLists (
+    lib.mapAttrsToList
+      (
+        slot: paths:
+        lib.optional (
+          lib.length paths > 1
+        ) "guest ${g.name}: mounts ${lib.concatStringsSep " and " paths} both use slot ${slot}"
+      )
+      (
+        lib.groupBy (p: toString g.mounts.${p}.slot) (
+          lib.filter (p: g.mounts.${p}.slot != null) (lib.attrNames g.mounts)
+        )
+      )
+  )
+  ++ map (path: "guest ${g.name}: mount path ${path} must be absolute") (
     lib.filter (path: !lib.hasPrefix "/" path) (lib.attrNames g.mounts)
   )
 ) guests

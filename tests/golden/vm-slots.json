@@ -1,0 +1,135 @@
+{
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_virtual_environment_file": {
+      "tmpl-vm-01": {
+        "content_type": "import",
+        "datastore_id": "local",
+        "lifecycle": {
+          "ignore_changes": [
+            "source_file"
+          ]
+        },
+        "node_name": "pve-1",
+        "source_file": {
+          "file_name": "quarry-vm-01-nixos.qcow2",
+          "path": "/nix/store/00000000000000000000000000000000-nixos-disk-image/nixos.qcow2"
+        }
+      }
+    },
+    "proxmox_virtual_environment_vm": {
+      "vm-01": {
+        "agent": {
+          "enabled": true
+        },
+        "bios": "ovmf",
+        "cpu": {
+          "cores": 2
+        },
+        "disk": [
+          {
+            "datastore_id": "local",
+            "discard": "on",
+            "import_from": "${proxmox_virtual_environment_file.tmpl-vm-01.id}",
+            "interface": "scsi0",
+            "iothread": true,
+            "size": 8
+          },
+          {
+            "backup": true,
+            "datastore_id": "local",
+            "discard": "on",
+            "interface": "scsi1",
+            "iothread": true,
+            "size": 2
+          },
+          {
+            "backup": true,
+            "datastore_id": "local",
+            "discard": "on",
+            "interface": "scsi2",
+            "iothread": true,
+            "size": 4
+          }
+        ],
+        "efi_disk": {
+          "datastore_id": "local",
+          "type": "4m"
+        },
+        "initialization": {
+          "datastore_id": "local",
+          "ip_config": [
+            {
+              "ipv4": {
+                "address": "10.99.0.22/24",
+                "gateway": "10.99.0.1"
+              }
+            }
+          ],
+          "user_account": {
+            "keys": [
+              "ssh-ed25519 AAAAexample test"
+            ],
+            "username": "root"
+          }
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "disk[0].import_from"
+          ],
+          "prevent_destroy": true
+        },
+        "machine": "q35",
+        "memory": {
+          "dedicated": 2048
+        },
+        "migrate": true,
+        "name": "vm-01",
+        "network_device": [
+          {
+            "bridge": "vmbr1",
+            "disconnected": false,
+            "enabled": null,
+            "firewall": false,
+            "mac_address": "02:00:00:00:02:02",
+            "model": "virtio",
+            "mtu": null,
+            "queues": null,
+            "rate_limit": null,
+            "trunks": null,
+            "vlan_id": null
+          }
+        ],
+        "node_name": "pve-1",
+        "on_boot": true,
+        "operating_system": {
+          "type": "l26"
+        },
+        "scsi_hardware": "virtio-scsi-single",
+        "serial_device": [
+          {
+            "device": "socket"
+          }
+        ],
+        "started": true,
+        "tags": [
+          "web"
+        ],
+        "vm_id": 202
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}

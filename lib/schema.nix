@@ -504,14 +504,22 @@ let
                 default = true;
                 description = "Include the volume in backups.";
               };
+              slot = mkOption {
+                type = types.nullOr (types.ints.between 1 30);
+                default = null;
+                description = ''
+                  VM only: the disk number (1 is scsi1). Needed when a VM has more than one mount, so
+                  that a new mount never takes another's number; one mount alone is slot 1.
+                '';
+              };
             };
           }
         );
         default = { };
         description = ''
           Data volumes by absolute path inside the guest. A container mounts them itself. A VM gets
-          one more disk each, in path order, as scsi1, scsi2 and so on; its NixOS config mounts
-          them, for example by /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1.
+          one more disk each, scsi<slot>; its NixOS config mounts them, for example by
+          /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1.
         '';
       };
       image = mkOption {

@@ -28,8 +28,12 @@ type resourceChange struct {
 	Name   string `json:"name"`
 	Change struct {
 		Actions []string `json:"actions"`
-		After   struct {
-			VMID int `json:"vm_id"`
+		Before  struct {
+			Disk []diskRow `json:"disk"`
+		} `json:"before"`
+		After struct {
+			VMID int       `json:"vm_id"`
+			Disk []diskRow `json:"disk"`
 		} `json:"after"`
 	} `json:"change"`
 }
@@ -66,6 +70,23 @@ func createsGuest(changes []resourceChange) bool {
 	return slices.ContainsFunc(changes, func(c resourceChange) bool {
 		return isGuest(c) && slices.Equal(c.Change.Actions, []string{"create"})
 	})
+}
+
+// droppedDisks names the disks ("guest interface") that an update takes off a VM. The provider
+// detaches such a disk, and its data goes with it: a removed mount, or one moved to another slot.
+func droppedDisks(changes []resourceChange) []string {
+	var dropped []string
+	for _, c := range changes {
+		if c.Type != vmType || !slices.Equal(c.Change.Actions, []string{"update"}) {
+			continue
+		}
+		for _, d := range c.Change.Before.Disk {
+			if !slices.ContainsFunc(c.Change.After.Disk, func(a diskRow) bool { return a.Interface == d.Interface }) {
+				dropped = append(dropped, c.Name+" "+d.Interface)
+			}
+		}
+	}
+	return dropped
 }
 
 // mixesNodeNetworkAndGuests reports a plan that changes node interfaces and guests together. A node

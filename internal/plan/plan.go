@@ -138,6 +138,9 @@ func (w Work) guard(ctx context.Context, config []byte) error {
 	if names := refusedDeletes(saved.ResourceChanges, cfg.Locals.Retired); len(names) > 0 {
 		return fmt.Errorf("refusing to destroy guests not in quarry.retired: %s", strings.Join(names, " "))
 	}
+	if disks := droppedDisks(saved.ResourceChanges); len(disks) > 0 {
+		return fmt.Errorf("refusing to detach VM disks, which would lose their data: %s; keep each mount's slot, or retire the guest", strings.Join(disks, ", "))
+	}
 	if mixesNodeNetworkAndGuests(saved.ResourceChanges) {
 		return errors.New("refusing a plan that changes node networks and guests together; apply the node network change alone first")
 	}

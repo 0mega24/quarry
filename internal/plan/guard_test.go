@@ -112,3 +112,38 @@ func TestUsedVMIDs(t *testing.T) {
 		t.Error("usedVMIDs() with a bad token: no error, want one")
 	}
 }
+
+func TestDroppedDisks(t *testing.T) {
+	update := func(before, after []string) resourceChange {
+		c := change(vm, "vm-01", 202, "update")
+		for _, i := range before {
+			c.Change.Before.Disk = append(c.Change.Before.Disk, diskRow{Interface: i})
+		}
+		for _, i := range after {
+			c.Change.After.Disk = append(c.Change.After.Disk, diskRow{Interface: i})
+		}
+		return c
+	}
+	tests := []struct {
+		name    string
+		changes []resourceChange
+		want    []string
+	}{
+		{"a disk added", []resourceChange{update([]string{"scsi0", "scsi1"}, []string{"scsi0", "scsi1", "scsi2"})}, nil},
+		{"a disk removed", []resourceChange{update([]string{"scsi0", "scsi1"}, []string{"scsi0"})}, []string{"vm-01 scsi1"}},
+		{"a slot changed", []resourceChange{update([]string{"scsi0", "scsi1"}, []string{"scsi0", "scsi2"})}, []string{"vm-01 scsi1"}},
+		{"a new VM has no disks before", []resourceChange{update(nil, []string{"scsi0"})}, nil},
+		{"a retired VM goes whole", []resourceChange{func() resourceChange {
+			c := update([]string{"scsi0", "scsi1"}, nil)
+			c.Change.Actions = []string{"delete"}
+			return c
+		}()}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := droppedDisks(tt.changes); !slices.Equal(got, tt.want) {
+				t.Errorf("droppedDisks() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
