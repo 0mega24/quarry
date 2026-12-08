@@ -12,6 +12,58 @@ let
       description = ''"dhcp" or an IPv4 address with a prefix'';
     };
 
+  # How a VM disk shows to the guest; the same for rootfs and each mount. VM only.
+  diskOptions = {
+    bus = mkOption {
+      type = types.enum [
+        "scsi"
+        "virtio"
+        "sata"
+      ];
+      default = "scsi";
+      description = "VM only: the disk's bus. With its slot it names the disk: virtio1, scsi2.";
+    };
+    serial = mkOption {
+      type = types.nullOr (
+        types.addCheck types.str (s: builtins.match "[A-Za-z0-9_-]{1,20}" s != null)
+        // {
+          description = "string of at most 20 letters, digits, _ or -";
+        }
+      );
+      default = null;
+      example = "data";
+      description = "VM only: the serial the guest sees, such as /dev/disk/by-id/virtio-<serial>.";
+    };
+    format = mkOption {
+      type = types.nullOr (
+        types.enum [
+          "raw"
+          "qcow2"
+        ]
+      );
+      default = null;
+      description = "VM only: the image format on file based storage (dir, nfs); null: the provider's.";
+    };
+    cache = mkOption {
+      type = types.nullOr (
+        types.enum [
+          "none"
+          "writethrough"
+          "writeback"
+          "directsync"
+          "unsafe"
+        ]
+      );
+      default = null;
+      description = "VM only: the QEMU cache mode; null: Proxmox's (none).";
+    };
+    ssd = mkOption {
+      type = types.bool;
+      default = false;
+      description = "VM only: show the disk as an SSD (not on virtio).";
+    };
+  };
+
   # Settings every node interface has; null leaves them unset.
   ifaceOptions = {
     address = mkOption {
@@ -495,7 +547,8 @@ let
           type = types.ints.positive;
           description = "Root file system size in GiB. For a VM, at least the seed image's virtual size.";
         };
-      };
+      }
+      // diskOptions;
       nics = mkOption {
         type = types.listOf nic;
         default = [ ];
@@ -504,7 +557,7 @@ let
       mounts = mkOption {
         type = types.attrsOf (
           types.submodule {
-            options = {
+            options = diskOptions // {
               storage = mkOption {
                 type = types.str;
                 description = "Proxmox storage ID for a new volume.";
@@ -522,8 +575,9 @@ let
                 type = types.nullOr (types.ints.between 1 30);
                 default = null;
                 description = ''
-                  VM only: the disk number (1 is scsi1). Needed when a VM has more than one mount, so
-                  that a new mount never takes another's number; one mount alone is slot 1.
+                  VM only: the disk number on its bus (1 is scsi1; rootfs is 0). Needed when a VM has
+                  more than one mount, so that a new mount never takes another's number; one mount
+                  alone is slot 1. The bus limits it: sata 0-5, virtio 0-15, scsi 0-30.
                 '';
               };
             };
@@ -532,8 +586,9 @@ let
         default = { };
         description = ''
           Data volumes by absolute path inside the guest. A container mounts them itself. A VM gets
-          one more disk each, scsi<slot>; its NixOS config mounts them, for example by
-          /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1.
+          one more disk each, <bus><slot>; its NixOS config mounts them, for example by
+          /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1, or by serial on virtio:
+          /dev/disk/by-id/virtio-<serial>.
         '';
       };
       image = mkOption {

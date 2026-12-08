@@ -38,10 +38,12 @@ OpenTofu.
 - `quarry plan` refuses to create a guest whose VMID is in use in the cluster. The provider
   otherwise takes over the existing guest without an error.
 - A VM disk is copied from the uploaded qcow2 with `import_from` (API only, no SSH to the node).
-  Data volumes of a VM are more disks, `scsi<slot>`; the guest's NixOS mounts them. A VM with more
-  than one mount names each mount's slot, so a new mount never takes the number of another.
-  `quarry plan` refuses a plan that detaches a disk from an existing VM (a removed mount, or a
-  changed slot): the data on it would go.
+  Data volumes of a VM are more disks, `<bus><slot>` (rootfs is slot 0); the guest's NixOS mounts
+  them. A VM with more than one mount names each mount's slot, so a new mount never takes the
+  number of another. Each disk chooses its bus (scsi, virtio, sata), serial, format, cache and ssd
+  flag; the defaults give the same disks as before. A root disk not on scsi is the boot disk
+  (`boot_order`). `quarry plan` refuses a plan that detaches a disk from an existing VM (a removed
+  mount, or a changed bus or slot): the data on it would go.
 - A VM can run any qcow2 cloud image with cloud-init, not only NixOS: the image is still a path,
   so a pinned `pkgs.fetchurl` defines it in Nix. `cloudInitUser` gets `sshKeys`; `guestAgent =
   false` for an image without qemu-guest-agent (the provider waits for the agent otherwise).
