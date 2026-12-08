@@ -61,6 +61,9 @@ func (w Work) Plan(ctx context.Context, nixArgs []string) (bool, error) {
 	if _, err := w.output(ctx, "tofu", "-chdir="+w.Dir, "init", "-input=false"); err != nil {
 		return false, err
 	}
+	if err := w.checkAdoptions(ctx, config); err != nil {
+		return false, err
+	}
 	if err := w.checkMoves(ctx, config); err != nil {
 		return false, err
 	}
@@ -138,6 +141,15 @@ func (w Work) guard(ctx context.Context, config []byte) error {
 	if names := refusedDeletes(saved.ResourceChanges, cfg.Locals.Retired); len(names) > 0 {
 		return fmt.Errorf("refusing to destroy guests not in quarry.retired: %s", strings.Join(names, " "))
 	}
+	var imported struct {
+		ResourceChanges []importChange `json:"resource_changes"`
+	}
+	if err := json.Unmarshal([]byte(shown), &imported); err != nil {
+		return fmt.Errorf("read the saved plan: %w", err)
+	}
+	if lines := importsWithChanges(imported.ResourceChanges); len(lines) > 0 {
+		return fmt.Errorf("refusing to import objects and change them in one apply; make the data match the live guest (quarry adopt writes it), adopt, then change it:\n  %s", strings.Join(lines, "\n  "))
+	}
 	if disks := droppedDisks(saved.ResourceChanges); len(disks) > 0 {
 		return fmt.Errorf("refusing to detach VM disks, which would lose their data: %s; keep each mount's slot, or retire the guest", strings.Join(disks, ", "))
 	}
@@ -157,6 +169,54 @@ func (w Work) guard(ctx context.Context, config []byte) error {
 	}
 	if ids := takenVMIDs(saved.ResourceChanges, used); len(ids) > 0 {
 		return fmt.Errorf("refusing to create guests with VMIDs already in use: %v", ids)
+	}
+	return nil
+}
+
+// checkAdoptions stops the plan when an adopted guest that is not in the state yet does not exist
+// as the data says: OpenTofu would fail on the import with a less clear error.
+func (w Work) checkAdoptions(ctx context.Context, config []byte) error {
+	var cfg struct {
+		Import []importBlock `json:"import"`
+	}
+	if err := json.Unmarshal(config, &cfg); err != nil {
+		return fmt.Errorf("read %s: %w", configFile, err)
+	}
+	if len(cfg.Import) == 0 {
+		return nil
+	}
+	shown, err := w.output(ctx, "tofu", "-chdir="+w.Dir, "show", "-json")
+	if err != nil {
+		return err
+	}
+	var st struct {
+		Values *struct {
+			RootModule struct {
+				Resources []struct {
+					Address string `json:"address"`
+				} `json:"resources"`
+			} `json:"root_module"`
+		} `json:"values"`
+	}
+	if err := json.Unmarshal([]byte(shown), &st); err != nil {
+		return fmt.Errorf("read the state: %w", err)
+	}
+	inState := map[string]bool{}
+	if st.Values != nil {
+		for _, r := range st.Values.RootModule.Resources {
+			inState[r.Address] = true
+		}
+	}
+	api, err := proxmoxFromEnv()
+	if err != nil {
+		return err
+	}
+	live, err := api.usedVMIDs(ctx)
+	if err != nil {
+		return err
+	}
+	if errs := adoptionErrors(cfg.Import, inState, live); len(errs) > 0 {
+		return fmt.Errorf("refusing to adopt:\n  %s", strings.Join(errs, "\n  "))
 	}
 	return nil
 }

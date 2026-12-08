@@ -2,6 +2,7 @@ package plan
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -41,7 +42,7 @@ func TestRefusedDeletes(t *testing.T) {
 }
 
 func TestTakenVMIDs(t *testing.T) {
-	used := map[int]bool{301: true}
+	used := map[int]liveGuest{301: {Node: "pve-1", Type: "lxc"}}
 	tests := []struct {
 		name    string
 		changes []resourceChange
@@ -94,7 +95,7 @@ func TestUsedVMIDs(t *testing.T) {
 			http.Error(w, "no", http.StatusUnauthorized)
 			return
 		}
-		_, _ = w.Write([]byte(`{"data":[{"vmid":201},{"vmid":9101}]}`))
+		_, _ = w.Write([]byte(`{"data":[{"vmid":201,"node":"pve-1","type":"lxc"},{"vmid":9101,"node":"pve-2","type":"qemu"}]}`))
 	}))
 	defer srv.Close()
 
@@ -103,8 +104,8 @@ func TestUsedVMIDs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("usedVMIDs() error = %v", err)
 	}
-	if !got[201] || !got[9101] || len(got) != 2 {
-		t.Errorf("usedVMIDs() = %v, want 201 and 9101", got)
+	if got[201] != (liveGuest{"pve-1", "lxc"}) || got[9101] != (liveGuest{"pve-2", "qemu"}) || len(got) != 2 {
+		t.Errorf("usedVMIDs() = %v, want 201 on pve-1 and 9101 on pve-2", got)
 	}
 
 	api.token = "wrong"
@@ -143,6 +144,55 @@ func TestDroppedDisks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := droppedDisks(tt.changes); !slices.Equal(got, tt.want) {
 				t.Errorf("droppedDisks() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestImportsWithChanges(t *testing.T) {
+	const shown = `[
+	  {"address": "proxmox_virtual_environment_container.a", "change": {"actions": ["no-op"],
+	    "before": {"vm_id": 241}, "after": {"vm_id": 241}, "importing": {"id": "pve-1/241"}}},
+	  {"address": "proxmox_virtual_environment_vm.b", "change": {"actions": ["update"],
+	    "before": {"vm_id": 242, "memory": [{"dedicated": 512}]},
+	    "after": {"vm_id": 242, "memory": [{"dedicated": 1024}]}, "importing": {"id": "pve-1/242"}}},
+	  {"address": "proxmox_virtual_environment_vm.c", "change": {"actions": ["update"],
+	    "before": {"cores": 1}, "after": {"cores": 2}}}
+	]`
+	var changes []importChange
+	if err := json.Unmarshal([]byte(shown), &changes); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`proxmox_virtual_environment_vm.b (update): memory [{"dedicated":512}] -> [{"dedicated":1024}]`}
+	if got := importsWithChanges(changes); !slices.Equal(got, want) {
+		t.Errorf("importsWithChanges() = %q, want %q", got, want)
+	}
+}
+
+func TestAdoptionErrors(t *testing.T) {
+	live := map[int]liveGuest{241: {Node: "pve-1", Type: "lxc"}, 242: {Node: "pve-2", Type: "qemu"}}
+	imp := func(to, id string) importBlock { return importBlock{To: to, ID: id} }
+	tests := []struct {
+		name    string
+		imports []importBlock
+		inState map[string]bool
+		want    []string
+	}{
+		{"matches", []importBlock{imp(ct+".a", "pve-1/241")}, nil, nil},
+		{"not in use", []importBlock{imp(ct+".a", "pve-1/243")},
+			nil, []string{"guest a: no guest has VMID 243 to adopt"}},
+		{"other node", []importBlock{imp(vm+".b", "pve-1/242")},
+			nil, []string{"guest b: VMID 242 is on node pve-2, not pve-1"}},
+		{"other kind", []importBlock{imp(vm+".a", "pve-1/241")},
+			nil, []string{"guest a: VMID 241 is a container (lxc), not a vm"}},
+		{"already in state", []importBlock{imp(vm+".b", "pve-1/242")},
+			map[string]bool{vm + ".b": true}, nil},
+		{"not a guest", []importBlock{imp("proxmox_haresource.a", "ct:999")}, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := adoptionErrors(tt.imports, tt.inState, live); !slices.Equal(got, tt.want) {
+				t.Errorf("adoptionErrors() = %q, want %q", got, tt.want)
 			}
 		})
 	}

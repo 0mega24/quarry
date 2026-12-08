@@ -3,16 +3,19 @@
 package plan
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -56,10 +59,10 @@ func refusedDeletes(changes []resourceChange, retired []string) []string {
 
 // takenVMIDs lists the VMIDs of new guests (not replacements) that are already in use. The provider
 // takes over an existing guest when it is asked to create one with the same VMID.
-func takenVMIDs(changes []resourceChange, used map[int]bool) []int {
+func takenVMIDs(changes []resourceChange, used map[int]liveGuest) []int {
 	var ids []int
 	for _, c := range changes {
-		if isGuest(c) && slices.Equal(c.Change.Actions, []string{"create"}) && used[c.Change.After.VMID] {
+		if _, ok := used[c.Change.After.VMID]; ok && isGuest(c) && slices.Equal(c.Change.Actions, []string{"create"}) {
 			ids = append(ids, c.Change.After.VMID)
 		}
 	}
@@ -160,17 +163,122 @@ func (p proxmox) call(ctx context.Context, method, path string, form url.Values,
 	}{out})
 }
 
-// usedVMIDs returns every VMID in the cluster: containers, VMs and templates on all nodes.
-func (p proxmox) usedVMIDs(ctx context.Context) (map[int]bool, error) {
+// usedVMIDs returns every VMID in the cluster (containers, VMs and templates on all nodes) with its
+// node and type.
+func (p proxmox) usedVMIDs(ctx context.Context) (map[int]liveGuest, error) {
 	var guests []struct {
-		VMID int `json:"vmid"`
+		VMID int    `json:"vmid"`
+		Node string `json:"node"`
+		Type string `json:"type"`
 	}
 	if err := p.call(ctx, http.MethodGet, "/cluster/resources?type=vm", nil, &guests); err != nil {
 		return nil, fmt.Errorf("list guests: %w", err)
 	}
-	used := make(map[int]bool, len(guests))
+	used := make(map[int]liveGuest, len(guests))
 	for _, g := range guests {
-		used[g.VMID] = true
+		used[g.VMID] = liveGuest{Node: g.Node, Type: g.Type}
 	}
 	return used, nil
+}
+
+// importChange is one entry of resource_changes, with the whole before and after of the object.
+type importChange struct {
+	Address string `json:"address"`
+	Change  struct {
+		Actions   []string                   `json:"actions"`
+		Before    map[string]json.RawMessage `json:"before"`
+		After     map[string]json.RawMessage `json:"after"`
+		Importing *struct {
+			ID string `json:"id"`
+		} `json:"importing"`
+	} `json:"change"`
+}
+
+// importsWithChanges describes each object the plan imports and also changes, with the attributes
+// that differ. An import must take the object as it is: a change in the same apply is how a
+// mistake in the data reaches a live guest.
+func importsWithChanges(changes []importChange) []string {
+	var lines []string
+	for _, c := range changes {
+		if c.Change.Importing == nil || slices.Equal(c.Change.Actions, []string{"no-op"}) {
+			continue
+		}
+		keys := slices.Sorted(maps.Keys(c.Change.Before))
+		for k := range c.Change.After {
+			if _, ok := c.Change.Before[k]; !ok {
+				keys = append(keys, k)
+			}
+		}
+		var diffs []string
+		for _, k := range keys {
+			before, after := compact(c.Change.Before[k]), compact(c.Change.After[k])
+			if before != after {
+				diffs = append(diffs, fmt.Sprintf("%s %s -> %s", k, before, after))
+			}
+		}
+		lines = append(lines, fmt.Sprintf("%s (%s): %s", c.Address, strings.Join(c.Change.Actions, ", "), strings.Join(diffs, "; ")))
+	}
+	return lines
+}
+
+// compact shows an attribute value on one line; the plan leaves out one known only after apply.
+func compact(v json.RawMessage) string {
+	if len(v) == 0 {
+		return "(known after apply)"
+	}
+	var b bytes.Buffer
+	if json.Compact(&b, v) != nil {
+		return string(v)
+	}
+	return b.String()
+}
+
+// importBlock is one entry of the config's import list.
+type importBlock struct {
+	To string `json:"to"`
+	ID string `json:"id"`
+}
+
+// liveGuest is where a VMID is in the cluster: its node and type (lxc or qemu).
+type liveGuest struct {
+	Node string
+	Type string
+}
+
+// adoptionErrors checks each guest import that is not in the state yet against the cluster: the
+// VMID must be in use, on the node and of the kind the data says. OpenTofu's own error for these
+// does not name the cause.
+func adoptionErrors(imports []importBlock, inState map[string]bool, live map[int]liveGuest) []string {
+	var errs []string
+	for _, imp := range imports {
+		typ, name, _ := strings.Cut(imp.To, ".")
+		if (typ != containerType && typ != vmType) || inState[imp.To] {
+			continue
+		}
+		node, id, _ := strings.Cut(imp.ID, "/")
+		vmid, err := strconv.Atoi(id)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("guest %s: import ID %q is not node/vmid", name, imp.ID))
+			continue
+		}
+		g, ok := live[vmid]
+		want := map[string]string{containerType: "lxc", vmType: "qemu"}[typ]
+		switch {
+		case !ok:
+			errs = append(errs, fmt.Sprintf("guest %s: no guest has VMID %d to adopt", name, vmid))
+		case g.Type != want:
+			errs = append(errs, fmt.Sprintf("guest %s: VMID %d is a %s, not a %s", name, vmid, kindName(g.Type), kindName(want)))
+		case g.Node != node:
+			errs = append(errs, fmt.Sprintf("guest %s: VMID %d is on node %s, not %s", name, vmid, g.Node, node))
+		}
+	}
+	return errs
+}
+
+// kindName names a Proxmox guest type as the data does.
+func kindName(t string) string {
+	if t == "lxc" {
+		return "container (lxc)"
+	}
+	return "vm"
 }
