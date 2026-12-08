@@ -1,14 +1,15 @@
 # quarry
 
 Proxmox guests from Nix data. Each guest is described by a small data file (node, VMID, cores,
-memory, disk, NIC, mounts). quarry checks the data, turns it into an OpenTofu configuration for the
-bpg/proxmox provider (through terranix), and shows a plan before any change. It builds guest
-images from nixpkgs (`proxmox-lxc`, `proxmox`) and creates, resizes and retires guests.
+memory, disks, network, mounts), next to the cluster's storage, networks, firewall, access and
+backups. quarry checks the data, turns it into an OpenTofu configuration for the bpg/proxmox
+provider, and shows a plan before any change. It seeds each guest from a NixOS image (container
+tarball or VM qcow2) and creates, moves, resizes and retires guests.
 
 It does not configure what runs inside a guest. That is the NixOS config of the guest, deployed
 by deploy-rs from the consumer repo (0mega24/nixos).
 
-Status: skeleton. Tasks: `bd ready`.
+Docs: `make docs`, then open `result/index.html`; the sources are in `docs/`. Tasks: `bd ready`.
 
 ## Layout
 
@@ -21,11 +22,12 @@ quarry/
 │   ├── checks.nix     #   rules across guests (duplicate VMID, MAC, IP; unknown node)
 │   └── tofu.nix       #   guests -> bpg/proxmox resources
 ├── modules/           # NixOS side of a VM: qcow2 seed image, cloud-init, guest agent
-├── cmd/quarry/        # the CLI (Go, cobra): quarry plan | apply
+├── cmd/quarry/        # the CLI (Go, cobra): quarry plan | apply | move
 ├── internal/plan/     # nix build, OpenTofu, and the guards
 ├── examples/          # the walkthrough flake template
 ├── testbed/           # the nested Proxmox cluster on vector
 ├── tests/             # fixtures + golden JSON (make test), e2e on the testbed (make e2e)
+├── site/              # the docs site (Starlight); sync.mjs copies docs/ into it
 └── docs/, spec/       # design, known issues, decisions
 ```
 
@@ -33,6 +35,11 @@ quarry/
 
 ```nix
 inputs.quarry.url = "github:0mega24/quarry";
-# make pve-plan in the consumer:
-quarry.lib.plan { guests = { gatus-01 = import ./hosts/gatus-01/proxmox.nix; }; }
+packages.x86_64-linux.proxmox = quarry.lib.config {
+  inherit pkgs;
+  modules = [ ./cluster.nix { quarry.guests.web-01.image = quarry.lib.seedImage web-01; } ];
+};
 ```
+
+Then `quarry plan .#proxmox` and `quarry apply`. The walkthrough template has a whole example:
+`nix flake init -t github:0mega24/quarry`.
