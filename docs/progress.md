@@ -12,3 +12,4 @@
 - 2026-12-08: M4 step 3, quarry move (branch m4-moves): container volume moves and VM migrations onto other storage through the API, found by plan from the refreshed state; e2e lxc and vm green.
 - 2026-12-08: M4 step 4, firewall as data (branch m4-firewall); e2e fw: DROP stops ping, an ICMP rule lets it in.
 - 2026-12-08: M4 step 5, access as data (branch m4-access): roles, groups, users, ACLs, pools; resource names replace @; e2e access green. Tokens and passwords wait for the secrets decision.
+- 2026-12-08: M4 review fixes for quarry move (Codex, 3 high and 1 medium); M4 merged into main. Node DNS, time zone, hosts and apt repositories as data (branch m4-node); e2e node green.

@@ -243,6 +243,17 @@ let
       // (if a.user != null then { user_id = a.user; } else { group_id = a.group; })
     );
 
+  aptRepos = lib.listToAttrs (
+    lib.concatLists (
+      lib.mapAttrsToList (
+        node: n:
+        lib.mapAttrsToList (
+          handle: enabled: lib.nameValuePair "${node}-${handle}" { inherit node handle enabled; }
+        ) n.apt
+      ) cfg.nodes
+    )
+  );
+
   backupJob =
     id: b:
     {
@@ -433,6 +444,27 @@ let
           }
     );
     proxmox_backup_job = lib.mapAttrs backupJob cfg.backups;
+    proxmox_virtual_environment_dns = lib.mapAttrs (node: n: {
+      node_name = node;
+      inherit (n.dns) domain servers;
+    }) (lib.filterAttrs (_: n: n.dns != null) cfg.nodes);
+    proxmox_virtual_environment_time = lib.mapAttrs (node: n: {
+      node_name = node;
+      time_zone = n.timeZone;
+    }) (lib.filterAttrs (_: n: n.timeZone != null) cfg.nodes);
+    proxmox_virtual_environment_hosts = lib.mapAttrs (node: n: {
+      node_name = node;
+      entry = lib.mapAttrsToList (address: hostnames: { inherit address hostnames; }) n.hosts;
+    }) (lib.filterAttrs (_: n: n.hosts != null) cfg.nodes);
+    proxmox_apt_standard_repository = lib.mapAttrs (_: r: {
+      inherit (r) node handle;
+    }) aptRepos;
+    # The standard repository resource adds the line; this one turns it on or off.
+    proxmox_apt_repository = lib.mapAttrs (name: r: {
+      inherit (r) node enabled;
+      file_path = "\${proxmox_apt_standard_repository.${name}.file_path}";
+      index = "\${proxmox_apt_standard_repository.${name}.index}";
+    }) aptRepos;
     proxmox_virtual_environment_role = lib.mapAttrs (id: privileges: {
       role_id = id;
       inherit privileges;

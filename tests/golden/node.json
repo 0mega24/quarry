@@ -1,0 +1,77 @@
+{
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_apt_repository": {
+      "pve-1-enterprise": {
+        "enabled": false,
+        "file_path": "${proxmox_apt_standard_repository.pve-1-enterprise.file_path}",
+        "index": "${proxmox_apt_standard_repository.pve-1-enterprise.index}",
+        "node": "pve-1"
+      },
+      "pve-1-no-subscription": {
+        "enabled": true,
+        "file_path": "${proxmox_apt_standard_repository.pve-1-no-subscription.file_path}",
+        "index": "${proxmox_apt_standard_repository.pve-1-no-subscription.index}",
+        "node": "pve-1"
+      }
+    },
+    "proxmox_apt_standard_repository": {
+      "pve-1-enterprise": {
+        "handle": "enterprise",
+        "node": "pve-1"
+      },
+      "pve-1-no-subscription": {
+        "handle": "no-subscription",
+        "node": "pve-1"
+      }
+    },
+    "proxmox_virtual_environment_dns": {
+      "pve-1": {
+        "domain": "lab.example",
+        "node_name": "pve-1",
+        "servers": [
+          "10.0.0.1"
+        ]
+      }
+    },
+    "proxmox_virtual_environment_hosts": {
+      "pve-1": {
+        "entry": [
+          {
+            "address": "10.0.0.11",
+            "hostnames": [
+              "pve-1.lab.example",
+              "pve-1"
+            ]
+          },
+          {
+            "address": "127.0.0.1",
+            "hostnames": [
+              "localhost"
+            ]
+          }
+        ],
+        "node_name": "pve-1"
+      }
+    },
+    "proxmox_virtual_environment_time": {
+      "pve-1": {
+        "node_name": "pve-1",
+        "time_zone": "Europe/Berlin"
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}

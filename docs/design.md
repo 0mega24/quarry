@@ -58,6 +58,9 @@ OpenTofu.
   aliases, IP sets, security groups, cluster rules, and each guest's own policies and rules. A
   guest with a firewall gets the firewall flag on its NICs. Rules that name a group or IP set are
   checked.
+- Node settings are data, each one only when set: DNS (at most 3 servers), time zone, the whole
+  /etc/hosts (it must name the node), and standard apt repositories on or off by handle. Removing
+  one from the data leaves the node as it is.
 - Access is data (`quarry.access`): roles, groups, users, ACLs and pools; a guest names its pool.
   An ACL names one user or one group; its role is built in or declared. No passwords and no API
   tokens: both are secrets that would land in the Nix store or the state, so they wait for the
