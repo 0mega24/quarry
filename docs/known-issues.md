@@ -11,3 +11,6 @@
 - VM network_device is a typed list in bpg 0.123: every key must be present (null when unset), and `enabled` is deprecated.
 - The VM seed qcow2 is about 2.4 GB (make-disk-image with the channel copy); the upload takes about 17 s on the testbed.
 - The VM image storage needs `import` content; the testbed's `local` gets it in up.sh.
+- bpg 0.123 cannot move a container volume: a new rootfs or mount storage forces a replace.
+- On a node change the seed file follows the guest (upload again on the new node); the guest is migrated, not replaced.
+- After a migration, the cluster resource list shows the old node for a few seconds.
