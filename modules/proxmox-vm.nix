@@ -119,10 +119,13 @@ in
           name = "nixos";
           partitions = {
             "10-esp" = {
-              # systemd-boot as the fallback loader finds the UKI by itself. The first switch
-              # (deploy-rs, nixos-rebuild) installs systemd-boot and its entries as usual.
+              # systemd-boot as the fallback loader finds the UKI by itself. It is also at its own
+              # place: a switch (deploy-rs, nixos-rebuild) runs bootctl update, which only updates an
+              # installed systemd-boot, then writes the loader entries.
               contents = {
                 "/EFI/BOOT/BOOT${lib.toUpper efiArch}.EFI".source =
+                  "${config.systemd.package}/lib/systemd/boot/efi/systemd-boot${efiArch}.efi";
+                "/EFI/systemd/systemd-boot${efiArch}.efi".source =
                   "${config.systemd.package}/lib/systemd/boot/efi/systemd-boot${efiArch}.efi";
                 "/EFI/Linux/${ukiFile}".source = "${config.system.build.uki}/${ukiFile}";
               };

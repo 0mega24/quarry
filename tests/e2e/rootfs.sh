@@ -82,8 +82,20 @@ for t in "221 xfs 10.99.0.51/24" "222 btrfs 10.99.0.52/24"; do
 done
 subvols=$(run 222 btrfs subvolume list /)
 echo "$subvols"
-for s in @ @nix @home; do
-  grep -qE " path $s\$" <<<"$subvols" || { echo "FAIL: no subvolume $s"; exit 1; }
+for m in "/ @" "/nix @nix" "/home @home"; do
+  read -r path sub <<<"$m"
+  src=$(run 222 findmnt -n -o SOURCE "$path")
+  [[ $src == *"[/$sub]" ]] || { echo "FAIL: $path mounts $src, want subvolume $sub"; exit 1; }
+done
+for t in "221 10.99.0.51/24" "222 10.99.0.52/24"; do
+  read -r vmid ip <<<"$t"
+  echo "== 2b. VM $vmid: a switch updates systemd-boot in place, and the VM boots again"
+  # The first switch of a deploy takes the bootloader update path (no NIXOS_INSTALL_BOOTLOADER).
+  run "$vmid" env /run/current-system/bin/switch-to-configuration boot >/dev/null || true
+  got=$(run "$vmid" bootctl is-installed 2>/dev/null || true)
+  [[ $got == yes* ]] || { echo "FAIL: VM $vmid: systemd-boot is not installed after a switch ($got)"; exit 1; }
+  ssh -o BatchMode=yes -o ConnectTimeout=5 quarry@10.77.0.31 sudo qm reboot "$vmid"
+  booted "$vmid" "$ip" || { echo "FAIL: VM $vmid did not come back after the reboot"; exit 1; }
 done
 echo "== 3. a second plan has no change"
 expect 0 plan ""
