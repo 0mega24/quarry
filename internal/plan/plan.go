@@ -16,11 +16,15 @@ import (
 )
 
 // The files in the work folder. main.tf.json and the state are OpenTofu's; the plan and its hash
-// are what apply checks.
+// are what apply checks; moves.json is what quarry move does.
 const (
 	configFile = "main.tf.json"
 	planFile   = "plan.bin"
 	hashFile   = "plan.sha256"
+	movesFile  = "moves.json"
+
+	// refreshFile is a refresh-only plan, kept only while quarry plan looks for moves.
+	refreshFile = "refresh.bin"
 )
 
 // Work runs the tools in one work folder, with their output going to the user.
@@ -57,6 +61,9 @@ func (w Work) Plan(ctx context.Context, nixArgs []string) (bool, error) {
 	if _, err := w.output(ctx, "tofu", "-chdir="+w.Dir, "init", "-input=false"); err != nil {
 		return false, err
 	}
+	if err := w.checkMoves(ctx, config); err != nil {
+		return false, err
+	}
 	changes, err := w.tofuPlan(ctx)
 	if err != nil || !changes {
 		w.dropPlan()
@@ -66,8 +73,7 @@ func (w Work) Plan(ctx context.Context, nixArgs []string) (bool, error) {
 		w.dropPlan()
 		return false, err
 	}
-	sum := sha256.Sum256(config)
-	if err := os.WriteFile(w.path(hashFile), []byte(hex.EncodeToString(sum[:])+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(w.path(hashFile), []byte(sha(config)+"\n"), 0o644); err != nil {
 		w.dropPlan()
 		return false, fmt.Errorf("write %s: %w", hashFile, err)
 	}
@@ -87,8 +93,7 @@ func (w Work) Apply(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read %s: %w", configFile, err)
 	}
-	sum := sha256.Sum256(config)
-	if strings.TrimSpace(string(want)) != hex.EncodeToString(sum[:]) {
+	if strings.TrimSpace(string(want)) != sha(config) {
 		return fmt.Errorf("%s changed after the plan; plan again", configFile)
 	}
 	if err := w.run(ctx, "tofu", "-chdir="+w.Dir, "apply", "-input=false", planFile); err != nil {
@@ -149,6 +154,108 @@ func (w Work) guard(ctx context.Context, config []byte) error {
 	}
 	if ids := takenVMIDs(saved.ResourceChanges, used); len(ids) > 0 {
 		return fmt.Errorf("refusing to create guests with VMIDs already in use: %v", ids)
+	}
+	return nil
+}
+
+// savedMoves is moves.json: the moves, and the config they were found for.
+type savedMoves struct {
+	Config string `json:"config"`
+	Moves  []move `json:"moves"`
+}
+
+// checkMoves stops the plan when the data asks for moves OpenTofu cannot make, and saves them for
+// quarry move.
+func (w Work) checkMoves(ctx context.Context, config []byte) error {
+	_ = os.Remove(w.path(movesFile))
+	// The stored state can be out of date (a move by quarry move or by hand); a refresh-only plan
+	// reads the guests as they are and writes nothing.
+	defer os.Remove(w.path(refreshFile))
+	if _, err := w.output(ctx, "tofu", "-chdir="+w.Dir, "plan", "-refresh-only", "-input=false", "-out="+refreshFile); err != nil {
+		return err
+	}
+	shown, err := w.output(ctx, "tofu", "-chdir="+w.Dir, "show", "-json", refreshFile)
+	if err != nil {
+		return err
+	}
+	var refreshed struct {
+		PriorState stateDoc `json:"prior_state"`
+	}
+	var cfg configDoc
+	if err := json.Unmarshal([]byte(shown), &refreshed); err != nil {
+		return fmt.Errorf("read the state: %w", err)
+	}
+	st := refreshed.PriorState
+	if err := json.Unmarshal(config, &cfg); err != nil {
+		return fmt.Errorf("read %s: %w", configFile, err)
+	}
+	moves, err := neededMoves(st, cfg)
+	if err != nil || len(moves) == 0 {
+		return err
+	}
+	if err := w.writeMoves(savedMoves{Config: sha(config), Moves: moves}); err != nil {
+		return err
+	}
+	for _, m := range moves {
+		fmt.Fprintln(w.Stdout, m)
+	}
+	return fmt.Errorf("the data asks for %d move(s) that OpenTofu cannot make; run quarry move, then quarry plan again", len(moves))
+}
+
+// Move makes the moves the last plan found, only if main.tf.json is still the config they were
+// found for.
+func (w Work) Move(ctx context.Context) error {
+	raw, err := os.ReadFile(w.path(movesFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("no moves waiting; quarry plan finds them")
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", movesFile, err)
+	}
+	var saved savedMoves
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		return fmt.Errorf("read %s: %w", movesFile, err)
+	}
+	config, err := os.ReadFile(w.path(configFile))
+	if err != nil {
+		return fmt.Errorf("read %s: %w", configFile, err)
+	}
+	if saved.Config != sha(config) {
+		return fmt.Errorf("%s changed after the plan; plan again", configFile)
+	}
+	api, err := proxmoxFromEnv()
+	if err != nil {
+		return err
+	}
+	for i, m := range saved.Moves {
+		fmt.Fprintln(w.Stdout, m)
+		if err := api.runMove(ctx, m); err != nil {
+			return fmt.Errorf("%s: %w", m, err)
+		}
+		// A move that is done must not run again after a later one fails.
+		if err := w.writeMoves(savedMoves{Config: saved.Config, Moves: saved.Moves[i+1:]}); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(w.path(movesFile)); err != nil {
+		return err
+	}
+	fmt.Fprintln(w.Stdout, "moves done; run quarry plan")
+	return nil
+}
+
+func sha(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func (w Work) writeMoves(saved savedMoves) error {
+	raw, err := json.MarshalIndent(saved, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(w.path(movesFile), raw, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", movesFile, err)
 	}
 	return nil
 }

@@ -9,3 +9,4 @@
 - 2026-12-08: dev shell without cgo (go test works on dev-02); testbed nodes source the sdn network file; Proxmox API probe on the testbed (SDN VXLAN, node network, backup job, volume move, migrations across storage types), findings in known-issues.
 - 2026-12-08: M4 step 1, networks as data (branch m4-network): SDN zones, vnets, subnets; node bridges, bonds, VLANs; guard against node network and guest changes in one plan; e2e net green.
 - 2026-12-08: M4 step 2, backup jobs as data (branch m4-backup); e2e lxc and vm check the job; the e2e run check waits for the cluster list.
+- 2026-12-08: M4 step 3, quarry move (branch m4-moves): container volume moves and VM migrations onto other storage through the API, found by plan from the refreshed state; e2e lxc and vm green.

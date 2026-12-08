@@ -55,6 +55,20 @@ in
             ];
           };
         }
+        # The VM test migrates onto a storage only quarry-pve-3 has.
+        // (
+          if test == "vm" then
+            {
+              e2e-vm3 = {
+                type = "zfspool";
+                pool = "tank";
+                content = [ "images" ];
+                nodes = [ "quarry-pve-3" ];
+              };
+            }
+          else
+            { }
+        )
       else
         { }
     );

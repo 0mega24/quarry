@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End to end on the testbed (run on dev-02, which reaches 10.77.0.31:8006): create a NixOS
-# container, check it runs, check a second plan is empty, move it, check the destroy guard, destroy it.
+# container, check it runs, check a second plan is empty, migrate it and move its volume, check the destroy guard, destroy it.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -87,8 +87,14 @@ expect 2 plan "node = \"quarry-pve-2\";"
 "$quarry" apply
 running_on quarry-pve-2 || { echo "FAIL: container 201 is not running on quarry-pve-2"; exit 1; }
 expect 0 plan "node = \"quarry-pve-2\";"
-echo "== 4b. a new storage would replace the container: refused"
+echo "== 4b. a new storage for the data volume: plan stops, quarry move moves it"
 expect 1 plan "node = \"quarry-pve-2\"; dataStorage = \"local\";"
+[[ -f $QUARRY_DIR/moves.json ]] || { echo "FAIL: plan saved no moves"; exit 1; }
+"$quarry" move
+api "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-2/lxc/201/config" | jq -e '.data.mp0 | startswith("local:")' >/dev/null ||
+  { echo "FAIL: mp0 of 201 is not on local"; exit 1; }
+running_on quarry-pve-2 || { echo "FAIL: container 201 is not running again"; exit 1; }
+expect 0 plan "node = \"quarry-pve-2\"; dataStorage = \"local\";"
 echo "== 5. removing it without quarry.retired is refused"
 expect 1 plan "guest = false;"
 echo "== 6. retired and removed: destroyed"

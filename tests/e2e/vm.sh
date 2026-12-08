@@ -56,6 +56,7 @@ if status >/dev/null 2>&1; then
 fi
 # ... and its storage, which a new run creates again.
 api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-vm" >/dev/null 2>&1 || true
+api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-vm3" >/dev/null 2>&1 || true
 api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/cluster/backup/e2e-vm" >/dev/null 2>&1 || true
 
 echo "== 1. create"
@@ -87,12 +88,22 @@ expect 2 plan "node = \"quarry-pve-2\";"
 "$quarry" apply
 running_on quarry-pve-2 || { echo "FAIL: VM 202 is not running on quarry-pve-2"; exit 1; }
 expect 0 plan "node = \"quarry-pve-2\";"
-echo "== 4b. a new data storage moves the disk"
-expect 2 plan "node = \"quarry-pve-2\"; dataStorage = \"local\";"
+echo "== 4a. a new node and a storage only that node has: plan stops, quarry move migrates it"
+expect 1 plan "node = \"quarry-pve-3\"; dataStorage = \"e2e-vm3\";"
+"$quarry" move
+running_on quarry-pve-3 || { echo "FAIL: VM 202 is not running on quarry-pve-3"; exit 1; }
+api "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-3/qemu/202/config" | jq -e '.data.scsi1 | startswith("e2e-vm3:")' >/dev/null ||
+  { echo "FAIL: scsi1 of 202 is not on e2e-vm3"; exit 1; }
+# Left for OpenTofu: the seed file follows the guest to its node, as on any node change.
+expect 2 plan "node = \"quarry-pve-3\"; dataStorage = \"e2e-vm3\";"
 "$quarry" apply
-api "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-2/qemu/202/config" | jq -e '.data.scsi1 | startswith("local:")' >/dev/null ||
+expect 0 plan "node = \"quarry-pve-3\"; dataStorage = \"e2e-vm3\";"
+echo "== 4b. a new data storage moves the disk"
+expect 2 plan "node = \"quarry-pve-3\"; dataStorage = \"local\";"
+"$quarry" apply
+api "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-3/qemu/202/config" | jq -e '.data.scsi1 | startswith("local:")' >/dev/null ||
   { echo "FAIL: scsi1 of 202 is not on local"; exit 1; }
-expect 0 plan "node = \"quarry-pve-2\"; dataStorage = \"local\";"
+expect 0 plan "node = \"quarry-pve-3\"; dataStorage = \"local\";"
 echo "== 5. removing it without quarry.retired is refused"
 expect 1 plan "guest = false;"
 echo "== 6. retired and removed: destroyed"
