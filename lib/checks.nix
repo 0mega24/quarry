@@ -293,6 +293,9 @@ lib.concatMap (
       && lib.any (m: m.slot == null) (lib.attrValues g.mounts)
     )
     "guest ${g.name}: give each mount a slot when a VM has more than one (mounts.\"/a\".slot = 1;), so a new mount never renumbers the others"
+  ++ lib.optional (
+    g.kind == "lxc" && (g.cpuType != null || !g.guestAgent || g.cloudInitUser != "root")
+  ) "guest ${g.name}: cpuType, guestAgent and cloudInitUser are only for VMs"
   ++ lib.concatLists (
     lib.mapAttrsToList
       (
