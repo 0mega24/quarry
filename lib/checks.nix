@@ -236,6 +236,54 @@ let
     )
     ++ lib.optional (b.guests == [ ] && !b.all) "backup ${id}: name guests or set all";
 
+  # Each disk of a guest, named as in messages. Rootfs is slot 0; a mount's null slot is 1.
+  disks =
+    g:
+    [
+      (
+        g.rootfs
+        // {
+          what = "rootfs";
+          slot = 0;
+        }
+      )
+    ]
+    ++ lib.mapAttrsToList (path: m: m // { what = "mount ${path}"; }) g.mounts;
+
+  # The highest slot Proxmox has on each bus.
+  busLimit = {
+    sata = 5;
+    virtio = 15;
+    scsi = 30;
+  };
+
+  diskErrors =
+    g: d:
+    let
+      st = cfg.storage.${d.storage} or null;
+    in
+    if g.kind == "lxc" then
+      lib.optional (
+        d.bus != "scsi" || d.serial != null || d.format != null || d.cache != null || d.ssd
+      ) "guest ${g.name}: ${d.what} bus, serial, format, cache and ssd are only for VMs"
+    else
+      lib.optional (d.slot != null && d.slot > busLimit.${d.bus})
+        "guest ${g.name}: ${d.what} slot ${toString d.slot} is over the ${d.bus} limit (0-${toString busLimit.${d.bus}})"
+      ++
+        lib.optional
+          (
+            d.format != null
+            && st != null
+            && !lib.elem st.type [
+              "dir"
+              "nfs"
+            ]
+          )
+          "guest ${g.name}: ${d.what} format needs file based storage (dir or nfs), ${d.storage} is ${st.type}"
+      ++ lib.optional (
+        d.ssd && d.bus == "virtio"
+      ) "guest ${g.name}: ${d.what} ssd is not possible on bus virtio";
+
   zones = lib.mapAttrsToList (id: z: z // { inherit id; }) cfg.sdn.zones;
   vnets = lib.mapAttrsToList (id: v: v // { inherit id; }) cfg.sdn.vnets;
 
@@ -305,7 +353,7 @@ lib.concatMap (
         ) "guest ${g.name}: mounts ${lib.concatStringsSep " and " paths} both use slot ${slot}"
       )
       (
-        lib.groupBy (p: toString g.mounts.${p}.slot) (
+        lib.groupBy (p: "${toString g.mounts.${p}.slot} on bus ${g.mounts.${p}.bus}") (
           lib.filter (p: g.mounts.${p}.slot != null) (lib.attrNames g.mounts)
         )
       )
@@ -314,6 +362,7 @@ lib.concatMap (
     lib.filter (path: !lib.hasPrefix "/" path) (lib.attrNames g.mounts)
   )
 ) guests
+++ lib.concatMap (g: lib.concatMap (diskErrors g) (disks g)) guests
 ++ lib.concatMap (g: lib.unique (lib.concatMap (storageErrors g) (storageNeeds g))) guests
 ++ lib.concatMap replicationErrors guests
 ++ lib.concatMap haErrors guests

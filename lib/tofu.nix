@@ -223,6 +223,25 @@ let
   vmMounts =
     g: lib.mapAttrsToList (_: m: m // { slot = if m.slot == null then 1 else m.slot; }) g.mounts;
 
+  diskInterface = slot: d: "${d.bus}${toString slot}";
+
+  # One VM disk row; the provider's own defaults stay unset so that a plain disk plans as before.
+  vmDisk =
+    slot: d:
+    {
+      interface = diskInterface slot d;
+      datastore_id = storageRef d.storage;
+      size = d.sizeGiB;
+      discard = "on";
+    }
+    # QEMU has no iothread for sata.
+    // lib.optionalAttrs (d.bus != "sata") { iothread = true; }
+    // lib.optionalAttrs d.ssd { ssd = true; }
+    // nonNull {
+      inherit (d) serial cache;
+      file_format = d.format;
+    };
+
   withFirewall = lib.filterAttrs (_: g: g.firewall != null) cfg.guests;
 
   acc = cfg.access;
@@ -356,23 +375,16 @@ let
       scsi_hardware = "virtio-scsi-single";
       serial_device = [ { device = "socket"; } ];
       disk = [
-        {
-          interface = "scsi0";
-          datastore_id = storageRef g.rootfs.storage;
-          import_from = templateId name;
-          size = g.rootfs.sizeGiB;
-          discard = "on";
-          iothread = true;
-        }
+        (
+          vmDisk 0 g.rootfs
+          // {
+            import_from = templateId name;
+          }
+        )
       ]
-      ++ map (m: {
-        interface = "scsi${toString m.slot}";
-        datastore_id = storageRef m.storage;
-        size = m.sizeGiB;
-        inherit (m) backup;
-        discard = "on";
-        iothread = true;
-      }) (lib.sort (a: b: a.slot < b.slot) (vmMounts g));
+      ++ map (m: vmDisk m.slot m // { inherit (m) backup; }) (
+        lib.sort (a: b: a.slot < b.slot) (vmMounts g)
+      );
       # The provider types this as a list of objects, so every key is present; null means unset.
       network_device = map (n: {
         inherit (n) bridge mtu;
@@ -402,6 +414,8 @@ let
         ignore_changes = [ "disk[0].import_from" ] ++ placement g;
       };
     }
+    # Proxmox boots scsi0 when nothing else is named.
+    // lib.optionalAttrs (g.rootfs.bus != "scsi") { boot_order = [ (diskInterface 0 g.rootfs) ]; }
     // sdnDeps g;
 
   withHa = lib.filterAttrs (_: g: g.ha != null) cfg.guests;
