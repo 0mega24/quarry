@@ -96,123 +96,210 @@ let
   # Blocks replacement while the guest is in the data; quarry plan guards removal.
   preventDestroy = name: !(lib.elem name cfg.retired);
 
-  container = name: g: {
-    node_name = g.node;
-    vm_id = g.vmid;
-    inherit (g) tags unprivileged started;
-    start_on_boot = g.startOnBoot;
-    # A new node moves the container (restarted if it runs); without this it would be replaced.
-    # A new rootfs or mount storage still replaces it (the provider cannot move container volumes),
-    # which quarry plan refuses.
-    migrate = true;
-    # NixOS uses systemd in the container, which needs nesting.
-    features.nesting = true;
-    cpu.cores = g.cores;
-    memory = {
-      dedicated = g.memoryMiB;
-      swap = g.swapMiB;
-    };
-    disk = {
-      datastore_id = storageRef g.rootfs.storage;
-      size = g.rootfs.sizeGiB;
-    };
-    mount_point = lib.mapAttrsToList (path: m: {
-      inherit path;
-      inherit (m) backup;
-      volume = storageRef m.storage;
-      size = "${toString m.sizeGiB}G";
-    }) g.mounts;
-    operating_system = {
-      template_file_id = templateId name;
-      type = "nixos";
-    };
-    network_interface = map (
-      n:
-      {
-        inherit (n) name bridge;
-      }
-      // lib.optionalAttrs (n.mac != null) { mac_address = n.mac; }
-      // lib.optionalAttrs (n.mtu != null) { inherit (n) mtu; }
-    ) g.nics;
-    initialization = {
-      hostname = name;
-      ip_config = ipConfig g;
+  nonNull = lib.filterAttrs (_: v: v != null);
+
+  # OpenTofu resource names take letters, digits, - and _ only.
+  resourceName = lib.replaceStrings [ "." "/" ] [ "_" "_" ];
+
+  # Node interfaces, one resource each, named node-interface. Each reloads its node's network.
+  nodeIfaces =
+    kind: attrs:
+    lib.listToAttrs (
+      lib.concatLists (
+        lib.mapAttrsToList (
+          node: n:
+          lib.mapAttrsToList (
+            name: i:
+            lib.nameValuePair (resourceName "${node}-${name}") (
+              {
+                node_name = node;
+                inherit name;
+              }
+              // nonNull { inherit (i) address gateway mtu; }
+              // attrs node i
+            )
+          ) n.network.${kind}
+        ) cfg.nodes
+      )
+    );
+
+  # Interfaces on a node that others may sit on, so those are made after them.
+  ifaceDeps =
+    node: kinds:
+    lib.concatMap (
+      kind:
+      map (name: "proxmox_network_linux_${lib.removeSuffix "s" kind}.${resourceName "${node}-${name}"}") (
+        lib.attrNames cfg.nodes.${node}.network.${kind}
+      )
+    ) kinds;
+
+  sdnZone =
+    id: z:
+    {
+      inherit id;
     }
-    // lib.optionalAttrs (g.sshKeys != [ ]) { user_account.keys = sshKeys g; };
-    lifecycle = {
-      prevent_destroy = preventDestroy name;
-      ignore_changes = [ "operating_system" ] ++ placement g;
+    // lib.optionalAttrs (z.nodes != [ ]) { inherit (z) nodes; }
+    // nonNull { inherit (z) mtu; }
+    // lib.optionalAttrs (z.type == "vlan") { inherit (z) bridge; }
+    // lib.optionalAttrs (z.type == "vxlan") { inherit (z) peers; };
+
+  zoneAddress = id: "proxmox_sdn_zone_${cfg.sdn.zones.${id}.type}.${id}";
+
+  sdnSubnets = lib.listToAttrs (
+    lib.concatLists (
+      lib.mapAttrsToList (
+        vnet: v:
+        lib.mapAttrsToList (
+          cidr: sn:
+          lib.nameValuePair (resourceName "${vnet}-${cidr}") (
+            {
+              vnet = "\${proxmox_sdn_vnet.${vnet}.id}";
+              inherit cidr;
+              inherit (sn) snat;
+            }
+            // nonNull { inherit (sn) gateway; }
+          )
+        ) v.subnets
+      ) cfg.sdn.vnets
+    )
+  );
+
+  # Proxmox stages SDN changes until an apply; this one runs again whenever any SDN object changes.
+  sdnObjects =
+    map zoneAddress (lib.attrNames cfg.sdn.zones)
+    ++ map (id: "proxmox_sdn_vnet.${id}") (lib.attrNames cfg.sdn.vnets)
+    ++ map (n: "proxmox_sdn_subnet.${n}") (lib.attrNames sdnSubnets);
+
+  # A guest on a vnet waits for the SDN apply that brings the vnet up.
+  sdnDeps =
+    g:
+    lib.optionalAttrs (lib.any (n: cfg.sdn.vnets ? ${n.bridge}) g.nics) {
+      depends_on = [ "proxmox_sdn_applier.quarry" ];
     };
-  };
+
+  container =
+    name: g:
+    {
+      node_name = g.node;
+      vm_id = g.vmid;
+      inherit (g) tags unprivileged started;
+      start_on_boot = g.startOnBoot;
+      # A new node moves the container (restarted if it runs); without this it would be replaced.
+      # A new rootfs or mount storage still replaces it (the provider cannot move container volumes),
+      # which quarry plan refuses.
+      migrate = true;
+      # NixOS uses systemd in the container, which needs nesting.
+      features.nesting = true;
+      cpu.cores = g.cores;
+      memory = {
+        dedicated = g.memoryMiB;
+        swap = g.swapMiB;
+      };
+      disk = {
+        datastore_id = storageRef g.rootfs.storage;
+        size = g.rootfs.sizeGiB;
+      };
+      mount_point = lib.mapAttrsToList (path: m: {
+        inherit path;
+        inherit (m) backup;
+        volume = storageRef m.storage;
+        size = "${toString m.sizeGiB}G";
+      }) g.mounts;
+      operating_system = {
+        template_file_id = templateId name;
+        type = "nixos";
+      };
+      network_interface = map (
+        n:
+        {
+          inherit (n) name bridge;
+        }
+        // lib.optionalAttrs (n.mac != null) { mac_address = n.mac; }
+        // lib.optionalAttrs (n.mtu != null) { inherit (n) mtu; }
+      ) g.nics;
+      initialization = {
+        hostname = name;
+        ip_config = ipConfig g;
+      }
+      // lib.optionalAttrs (g.sshKeys != [ ]) { user_account.keys = sshKeys g; };
+      lifecycle = {
+        prevent_destroy = preventDestroy name;
+        ignore_changes = [ "operating_system" ] ++ placement g;
+      };
+    }
+    // sdnDeps g;
 
   # A QEMU VM booted from the seed image with UEFI. Proxmox cloud-init sets the name, the
   # addresses and root's keys; the image's NixOS reads them (quarry.nixosModules.proxmox-vm).
-  vm = name: g: {
-    node_name = g.node;
-    vm_id = g.vmid;
-    inherit name;
-    inherit (g) tags started;
-    on_boot = g.startOnBoot;
-    # A new node migrates the VM with its local disks; a new disk storage moves that disk.
-    migrate = true;
-    machine = "q35";
-    bios = "ovmf";
-    efi_disk = {
-      datastore_id = storageRef g.rootfs.storage;
-      type = "4m";
-    };
-    cpu.cores = g.cores;
-    memory.dedicated = g.memoryMiB;
-    agent.enabled = true;
-    operating_system.type = "l26";
-    scsi_hardware = "virtio-scsi-single";
-    serial_device = [ { device = "socket"; } ];
-    disk = [
-      {
-        interface = "scsi0";
+  vm =
+    name: g:
+    {
+      node_name = g.node;
+      vm_id = g.vmid;
+      inherit name;
+      inherit (g) tags started;
+      on_boot = g.startOnBoot;
+      # A new node migrates the VM with its local disks; a new disk storage moves that disk.
+      migrate = true;
+      machine = "q35";
+      bios = "ovmf";
+      efi_disk = {
         datastore_id = storageRef g.rootfs.storage;
-        import_from = templateId name;
-        size = g.rootfs.sizeGiB;
+        type = "4m";
+      };
+      cpu.cores = g.cores;
+      memory.dedicated = g.memoryMiB;
+      agent.enabled = true;
+      operating_system.type = "l26";
+      scsi_hardware = "virtio-scsi-single";
+      serial_device = [ { device = "socket"; } ];
+      disk = [
+        {
+          interface = "scsi0";
+          datastore_id = storageRef g.rootfs.storage;
+          import_from = templateId name;
+          size = g.rootfs.sizeGiB;
+          discard = "on";
+          iothread = true;
+        }
+      ]
+      ++ lib.imap1 (i: path: {
+        interface = "scsi${toString i}";
+        datastore_id = storageRef g.mounts.${path}.storage;
+        size = g.mounts.${path}.sizeGiB;
+        inherit (g.mounts.${path}) backup;
         discard = "on";
         iothread = true;
+      }) (lib.attrNames g.mounts);
+      # The provider types this as a list of objects, so every key is present; null means unset.
+      network_device = map (n: {
+        inherit (n) bridge mtu;
+        mac_address = n.mac;
+        model = "virtio";
+        enabled = null;
+        disconnected = false;
+        firewall = false;
+        queues = null;
+        rate_limit = null;
+        trunks = null;
+        vlan_id = null;
+      }) g.nics;
+      initialization = {
+        datastore_id = storageRef g.rootfs.storage;
+        ip_config = ipConfig g;
       }
-    ]
-    ++ lib.imap1 (i: path: {
-      interface = "scsi${toString i}";
-      datastore_id = storageRef g.mounts.${path}.storage;
-      size = g.mounts.${path}.sizeGiB;
-      inherit (g.mounts.${path}) backup;
-      discard = "on";
-      iothread = true;
-    }) (lib.attrNames g.mounts);
-    # The provider types this as a list of objects, so every key is present; null means unset.
-    network_device = map (n: {
-      inherit (n) bridge mtu;
-      mac_address = n.mac;
-      model = "virtio";
-      enabled = null;
-      disconnected = false;
-      firewall = false;
-      queues = null;
-      rate_limit = null;
-      trunks = null;
-      vlan_id = null;
-    }) g.nics;
-    initialization = {
-      datastore_id = storageRef g.rootfs.storage;
-      ip_config = ipConfig g;
-    }
-    // lib.optionalAttrs (g.sshKeys != [ ]) {
-      user_account = {
-        username = "root";
-        keys = sshKeys g;
+      // lib.optionalAttrs (g.sshKeys != [ ]) {
+        user_account = {
+          username = "root";
+          keys = sshKeys g;
+        };
       };
-    };
-    lifecycle = {
-      prevent_destroy = preventDestroy name;
-      ignore_changes = [ "disk[0].import_from" ] ++ placement g;
-    };
-  };
+      lifecycle = {
+        prevent_destroy = preventDestroy name;
+        ignore_changes = [ "disk[0].import_from" ] ++ placement g;
+      };
+    }
+    // sdnDeps g;
 
   withHa = lib.filterAttrs (_: g: g.ha != null) cfg.guests;
   ofKind = kind: lib.filterAttrs (_: g: g.kind == kind) cfg.guests;
@@ -220,7 +307,65 @@ let
   created = lib.filterAttrs (_: st: !st.external) cfg.storage;
   ofType = type: lib.mapAttrs storageResource (lib.filterAttrs (_: st: st.type == type) created);
 
+  zonesOf = type: lib.mapAttrs sdnZone (lib.filterAttrs (_: z: z.type == type) cfg.sdn.zones);
+
   resources = lib.filterAttrs (_: v: v != { }) {
+    proxmox_network_linux_bond = nodeIfaces "bonds" (
+      _: b: {
+        inherit (b) slaves;
+        bond_mode = b.mode;
+      }
+    );
+    proxmox_network_linux_bridge = nodeIfaces "bridges" (
+      node: b:
+      {
+        inherit (b) ports;
+        vlan_aware = b.vlanAware;
+      }
+      // lib.optionalAttrs (ifaceDeps node [ "bonds" ] != [ ]) {
+        depends_on = ifaceDeps node [ "bonds" ];
+      }
+    );
+    proxmox_network_linux_vlan = nodeIfaces "vlans" (
+      node: v:
+      {
+        inherit (v) interface;
+        vlan = v.tag;
+      }
+      //
+        lib.optionalAttrs
+          (
+            ifaceDeps node [
+              "bonds"
+              "bridges"
+            ] != [ ]
+          )
+          {
+            depends_on = ifaceDeps node [
+              "bonds"
+              "bridges"
+            ];
+          }
+    );
+    proxmox_sdn_zone_simple = zonesOf "simple";
+    proxmox_sdn_zone_vlan = zonesOf "vlan";
+    proxmox_sdn_zone_vxlan = zonesOf "vxlan";
+    proxmox_sdn_vnet = lib.mapAttrs (
+      id: v:
+      {
+        inherit id;
+        zone = "\${${zoneAddress v.zone}.id}";
+        vlan_aware = v.vlanAware;
+      }
+      // nonNull { inherit (v) tag; }
+    ) cfg.sdn.vnets;
+    proxmox_sdn_subnet = sdnSubnets;
+    proxmox_sdn_applier = lib.optionalAttrs (sdnObjects != [ ]) {
+      quarry = {
+        depends_on = sdnObjects;
+        lifecycle.replace_triggered_by = sdnObjects;
+      };
+    };
     proxmox_storage_directory = ofType "dir";
     proxmox_storage_nfs = ofType "nfs";
     proxmox_storage_zfspool = ofType "zfspool";

@@ -1,0 +1,179 @@
+{
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_network_linux_bond": {
+      "pve-1-bond0": {
+        "bond_mode": "802.3ad",
+        "name": "bond0",
+        "node_name": "pve-1",
+        "slaves": [
+          "eno1",
+          "eno2"
+        ]
+      }
+    },
+    "proxmox_network_linux_bridge": {
+      "pve-1-vmbr2": {
+        "depends_on": [
+          "proxmox_network_linux_bond.pve-1-bond0"
+        ],
+        "mtu": 9000,
+        "name": "vmbr2",
+        "node_name": "pve-1",
+        "ports": [
+          "bond0"
+        ],
+        "vlan_aware": true
+      }
+    },
+    "proxmox_network_linux_vlan": {
+      "pve-1-vmbr2_30": {
+        "address": "10.30.0.11/24",
+        "depends_on": [
+          "proxmox_network_linux_bond.pve-1-bond0",
+          "proxmox_network_linux_bridge.pve-1-vmbr2"
+        ],
+        "interface": "vmbr2",
+        "name": "vmbr2.30",
+        "node_name": "pve-1",
+        "vlan": 30
+      }
+    },
+    "proxmox_sdn_applier": {
+      "quarry": {
+        "depends_on": [
+          "proxmox_sdn_zone_simple.lab",
+          "proxmox_sdn_zone_vxlan.vx",
+          "proxmox_sdn_vnet.apps",
+          "proxmox_sdn_subnet.apps-10_250_0_0_24"
+        ],
+        "lifecycle": {
+          "replace_triggered_by": [
+            "proxmox_sdn_zone_simple.lab",
+            "proxmox_sdn_zone_vxlan.vx",
+            "proxmox_sdn_vnet.apps",
+            "proxmox_sdn_subnet.apps-10_250_0_0_24"
+          ]
+        }
+      }
+    },
+    "proxmox_sdn_subnet": {
+      "apps-10_250_0_0_24": {
+        "cidr": "10.250.0.0/24",
+        "gateway": "10.250.0.1",
+        "snat": true,
+        "vnet": "${proxmox_sdn_vnet.apps.id}"
+      }
+    },
+    "proxmox_sdn_vnet": {
+      "apps": {
+        "id": "apps",
+        "tag": 10042,
+        "vlan_aware": false,
+        "zone": "${proxmox_sdn_zone_vxlan.vx.id}"
+      }
+    },
+    "proxmox_sdn_zone_simple": {
+      "lab": {
+        "id": "lab",
+        "nodes": [
+          "pve-1"
+        ]
+      }
+    },
+    "proxmox_sdn_zone_vxlan": {
+      "vx": {
+        "id": "vx",
+        "mtu": 1400,
+        "peers": [
+          "10.77.0.31",
+          "10.77.0.32"
+        ]
+      }
+    },
+    "proxmox_virtual_environment_container": {
+      "a": {
+        "cpu": {
+          "cores": 1
+        },
+        "depends_on": [
+          "proxmox_sdn_applier.quarry"
+        ],
+        "disk": {
+          "datastore_id": "local",
+          "size": 8
+        },
+        "features": {
+          "nesting": true
+        },
+        "initialization": {
+          "hostname": "a",
+          "ip_config": [
+            {
+              "ipv4": {
+                "address": "dhcp"
+              }
+            }
+          ]
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "operating_system"
+          ],
+          "prevent_destroy": true
+        },
+        "memory": {
+          "dedicated": 512,
+          "swap": 0
+        },
+        "migrate": true,
+        "mount_point": [],
+        "network_interface": [
+          {
+            "bridge": "apps",
+            "name": "eth0"
+          }
+        ],
+        "node_name": "pve-1",
+        "operating_system": {
+          "template_file_id": "${proxmox_virtual_environment_file.tmpl-a.id}",
+          "type": "nixos"
+        },
+        "start_on_boot": true,
+        "started": true,
+        "tags": [],
+        "unprivileged": true,
+        "vm_id": 201
+      }
+    },
+    "proxmox_virtual_environment_file": {
+      "tmpl-a": {
+        "content_type": "vztmpl",
+        "datastore_id": "local",
+        "lifecycle": {
+          "ignore_changes": [
+            "source_file"
+          ]
+        },
+        "node_name": "pve-1",
+        "source_file": {
+          "file_name": "quarry-a-seed",
+          "path": "/nix/store/00000000000000000000000000000000-image/seed"
+        }
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}
