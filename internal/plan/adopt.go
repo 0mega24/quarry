@@ -58,11 +58,17 @@ func Adopt(ctx context.Context, target, name string, out io.Writer) ([]string, e
 	if live.Node != node {
 		return nil, fmt.Errorf("VMID %d is on node %s, not %s", vmid, live.Node, node)
 	}
-	g := liveData{Name: name, Node: node, VMID: vmid, Type: live.Type, Status: live.Status, Pool: live.Pool}
+	g := liveData{Name: name, Node: node, VMID: vmid, Type: live.Type, Pool: live.Pool}
 	base := fmt.Sprintf("/nodes/%s/%s/%d", node, live.Type, vmid)
 	if g.Config, err = getMap(ctx, api, base+"/config"); err != nil {
 		return nil, err
 	}
+	// The cluster list lags a few seconds behind a start or stop; the guest's own status does not.
+	status, err := getMap(ctx, api, base+"/status/current")
+	if err != nil {
+		return nil, err
+	}
+	g.Status = status["status"]
 	if g.Name == "" {
 		g.Name = g.Config[map[string]string{"lxc": "hostname", "qemu": "name"}[live.Type]]
 	}

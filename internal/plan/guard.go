@@ -167,18 +167,17 @@ func (p proxmox) call(ctx context.Context, method, path string, form url.Values,
 // node and type.
 func (p proxmox) usedVMIDs(ctx context.Context) (map[int]liveGuest, error) {
 	var guests []struct {
-		VMID   int    `json:"vmid"`
-		Node   string `json:"node"`
-		Type   string `json:"type"`
-		Status string `json:"status"`
-		Pool   string `json:"pool"`
+		VMID int    `json:"vmid"`
+		Node string `json:"node"`
+		Type string `json:"type"`
+		Pool string `json:"pool"`
 	}
 	if err := p.call(ctx, http.MethodGet, "/cluster/resources?type=vm", nil, &guests); err != nil {
 		return nil, fmt.Errorf("list guests: %w", err)
 	}
 	used := make(map[int]liveGuest, len(guests))
 	for _, g := range guests {
-		used[g.VMID] = liveGuest{Node: g.Node, Type: g.Type, Status: g.Status, Pool: g.Pool}
+		used[g.VMID] = liveGuest{Node: g.Node, Type: g.Type, Pool: g.Pool}
 	}
 	return used, nil
 }
@@ -291,12 +290,11 @@ type importBlock struct {
 	ID string `json:"id"`
 }
 
-// liveGuest is a VMID in the cluster: its node, type (lxc or qemu), status and pool.
+// liveGuest is a VMID in the cluster: its node, type (lxc or qemu) and pool.
 type liveGuest struct {
-	Node   string
-	Type   string
-	Status string
-	Pool   string
+	Node string
+	Type string
+	Pool string
 }
 
 // adoptionErrors checks each guest import that is not in the state yet against the cluster: the
