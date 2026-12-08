@@ -86,6 +86,9 @@ iface vmbr1 inet static
     post-up echo 1 > /proc/sys/net/ipv4/ip_forward
     post-up iptables -t nat -A POSTROUTING -s 10.99.0.0/24 -o nic0 -j MASQUERADE
     post-down iptables -t nat -D POSTROUTING -s 10.99.0.0/24 -o nic0 -j MASQUERADE
+
+# Proxmox SDN writes its zones and vnets here.
+source /etc/network/interfaces.d/sdn
 EOF
   # pvenetcommit moves a pending interfaces.new over this file at boot; none may be left.
   rm -f /etc/network/interfaces.new
