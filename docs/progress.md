@@ -10,3 +10,4 @@
 - 2026-12-08: M4 step 1, networks as data (branch m4-network): SDN zones, vnets, subnets; node bridges, bonds, VLANs; guard against node network and guest changes in one plan; e2e net green.
 - 2026-12-08: M4 step 2, backup jobs as data (branch m4-backup); e2e lxc and vm check the job; the e2e run check waits for the cluster list.
 - 2026-12-08: M4 step 3, quarry move (branch m4-moves): container volume moves and VM migrations onto other storage through the API, found by plan from the refreshed state; e2e lxc and vm green.
+- 2026-12-08: M4 step 4, firewall as data (branch m4-firewall); e2e fw: DROP stops ping, an ICMP rule lets it in.
