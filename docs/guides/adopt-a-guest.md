@@ -57,12 +57,14 @@ Before OpenTofu plans, quarry checks each guest it imports for the first time: t
 use, on the node and of the kind the data says.
 
 The plan must import and change nothing. A plan that imports an object and also changes it is
-refused, with the attributes that differ. Fix the data, or the guest, and plan again. The
-"to change" count of the first import plan is not zero: bpg/proxmox 0.123 leaves settings at its
-defaults out of an imported guest, and writes them out at the apply. quarry checks that these are
-only the provider's defaults (see the known issues).
+refused, with the attributes that differ. Fix the data, or the guest, and plan again.
 
-The second plan after the apply shows no changes.
+The first import plan shows "N to change" for an unchanged guest: bpg/proxmox 0.123 leaves
+settings at its defaults out of an imported guest, and its update to write them out restarts the
+guest. quarry checks that these are only the provider's defaults, then plans again with them
+held and shows that plan too. The second plan is the one quarry saves: "N to import, 0 to change".
+After the apply, quarry writes the defaults into the state. The apply does not change or restart
+the guest (see the known issues), and the next plan shows no changes.
 
 ## 4. Keep adopt = true
 

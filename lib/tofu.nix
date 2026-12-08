@@ -65,6 +65,10 @@ let
   # unknown and must not plan as a change.
   createdOnly = g: lib.optional g.adopt "initialization[0].user_account";
 
+  # bpg reads an unset container console as its defaults on each refresh, and the data has no
+  # console: the update would take it out and restart the container. An adopted one keeps its own.
+  ownConsole = g: lib.optional g.adopt "console";
+
   # Under HA, Proxmox moves the guest; the data's node is only where it was created.
   placement = g: lib.optional (g.ha != null) "node_name";
 
@@ -342,7 +346,7 @@ let
       // lib.optionalAttrs (g.sshKeys != [ ]) { user_account.keys = sshKeys g; };
       lifecycle = {
         prevent_destroy = preventDestroy name;
-        ignore_changes = [ "operating_system" ] ++ placement g ++ createdOnly g;
+        ignore_changes = [ "operating_system" ] ++ placement g ++ createdOnly g ++ ownConsole g;
       };
     }
     # An adopted container keeps the template and OS type it was made with.

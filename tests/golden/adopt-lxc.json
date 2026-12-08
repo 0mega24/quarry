@@ -109,7 +109,8 @@
           "ignore_changes": [
             "operating_system",
             "node_name",
-            "initialization[0].user_account"
+            "initialization[0].user_account",
+            "console"
           ],
           "prevent_destroy": true
         },

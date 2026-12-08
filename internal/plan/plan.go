@@ -23,6 +23,9 @@ const (
 	hashFile   = "plan.sha256"
 	movesFile  = "moves.json"
 
+	// fillFile holds the import noise that apply writes into the state (importFills).
+	fillFile = "fill.json"
+
 	// refreshFile is a refresh-only plan, kept only while quarry plan looks for moves.
 	refreshFile = "refresh.bin"
 )
@@ -76,6 +79,10 @@ func (w Work) Plan(ctx context.Context, nixArgs []string) (bool, error) {
 		w.dropPlan()
 		return false, err
 	}
+	if config, err = w.holdImportNoise(ctx, config); err != nil {
+		w.dropPlan()
+		return false, err
+	}
 	if err := os.WriteFile(w.path(hashFile), []byte(sha(config)+"\n"), 0o644); err != nil {
 		w.dropPlan()
 		return false, fmt.Errorf("write %s: %w", hashFile, err)
@@ -99,11 +106,107 @@ func (w Work) Apply(ctx context.Context) error {
 	if strings.TrimSpace(string(want)) != sha(config) {
 		return fmt.Errorf("%s changed after the plan; plan again", configFile)
 	}
-	if err := w.run(ctx, "tofu", "-chdir="+w.Dir, "apply", "-input=false", planFile); err != nil {
+	err = w.run(ctx, "tofu", "-chdir="+w.Dir, "apply", "-input=false", planFile)
+	// Also after a failed apply: an import that went in must not keep the noise, or the next
+	// plan updates it and bpg restarts the guest.
+	if ferr := w.fillState(ctx); ferr != nil {
+		return errors.Join(err, ferr)
+	}
+	if err != nil {
 		return err
 	}
 	w.dropPlan()
 	return nil
+}
+
+// holdImportNoise plans again when the saved plan imports guests and also writes bpg's defaults
+// into them (importFills), with those attributes held, so the apply only imports. It saves the
+// values for fillState and returns the config of the new plan.
+func (w Work) holdImportNoise(ctx context.Context, config []byte) ([]byte, error) {
+	changes, err := w.importChanges(ctx)
+	if err != nil {
+		return nil, err
+	}
+	fills := importFills(changes)
+	if len(fills) == 0 {
+		return config, nil
+	}
+	held, err := holdImports(config, fills)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(fills)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(w.path(configFile), held, 0o644); err != nil {
+		return nil, fmt.Errorf("write %s: %w", configFile, err)
+	}
+	if err := os.WriteFile(w.path(fillFile), raw, 0o644); err != nil {
+		return nil, fmt.Errorf("write %s: %w", fillFile, err)
+	}
+	fmt.Fprintln(w.Stdout, "\nquarry: the import also writes bpg's defaults, and bpg restarts a guest for that; "+
+		"planning again with them held (quarry writes them into the state after the apply)")
+	if _, err := w.tofuPlan(ctx); err != nil {
+		return nil, err
+	}
+	if err := w.guard(ctx, held); err != nil {
+		return nil, err
+	}
+	if changes, err = w.importChanges(ctx); err != nil {
+		return nil, err
+	}
+	if names := importUpdates(changes); len(names) > 0 {
+		return nil, fmt.Errorf("refusing an import that still changes the guest: %s", strings.Join(names, " "))
+	}
+	return held, nil
+}
+
+// importChanges reads the resource changes of the saved plan.
+func (w Work) importChanges(ctx context.Context) ([]importChange, error) {
+	shown, err := w.output(ctx, "tofu", "-chdir="+w.Dir, "show", "-json", planFile)
+	if err != nil {
+		return nil, err
+	}
+	var saved struct {
+		ResourceChanges []importChange `json:"resource_changes"`
+	}
+	if err := json.Unmarshal([]byte(shown), &saved); err != nil {
+		return nil, fmt.Errorf("read the saved plan: %w", err)
+	}
+	return saved.ResourceChanges, nil
+}
+
+// fillState writes the import noise that the plan held (fillFile) into the state.
+func (w Work) fillState(ctx context.Context) error {
+	raw, err := os.ReadFile(w.path(fillFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", fillFile, err)
+	}
+	var fills map[string]map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fills); err != nil {
+		return fmt.Errorf("read %s: %w", fillFile, err)
+	}
+	pulled, err := w.output(ctx, "tofu", "-chdir="+w.Dir, "state", "pull")
+	if err != nil {
+		return err
+	}
+	filled, err := fillAttributes([]byte(pulled), fills)
+	if err != nil {
+		return err
+	}
+	const name = "filled.tfstate"
+	if err := os.WriteFile(w.path(name), filled, 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+	defer os.Remove(w.path(name))
+	if err := w.run(ctx, "tofu", "-chdir="+w.Dir, "state", "push", name); err != nil {
+		return fmt.Errorf("%w; do not apply a plan that updates the imported guests: bpg would restart them", err)
+	}
+	return os.Remove(w.path(fillFile))
 }
 
 // tofuPlan saves a plan and reports whether it has changes (tofu's -detailed-exitcode 2).
@@ -329,6 +432,7 @@ func (w Work) path(name string) string { return filepath.Join(w.Dir, name) }
 func (w Work) dropPlan() {
 	_ = os.Remove(w.path(planFile))
 	_ = os.Remove(w.path(hashFile))
+	_ = os.Remove(w.path(fillFile))
 }
 
 // run runs a tool with its output going to the user.

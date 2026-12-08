@@ -3,6 +3,7 @@ package plan
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -230,5 +231,112 @@ func TestImportNoiseIsNoChange(t *testing.T) {
 	want := []string{`proxmox_virtual_environment_vm.b (update): memory [] -> [{"dedicated":1024,"floating":0,"shared":0}]`}
 	if got := importsWithChanges(changes); !slices.Equal(got, want) {
 		t.Errorf("importsWithChanges() = %q, want %q", got, want)
+	}
+}
+
+func TestImportFills(t *testing.T) {
+	var changes []importChange
+	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
+		t.Fatal(err)
+	}
+	got := importFills(changes)
+	want := map[string][]string{
+		ct + ".a": {"console", "cpu", "memory", "migrate", "timeout_start", "vm_id"},
+		vm + ".b": {"agent", "cpu", "memory", "migrate"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("importFills() = %v, want keys %v", got, want)
+	}
+	for addr, keys := range want {
+		if k := slices.Sorted(maps.Keys(got[addr])); !slices.Equal(k, keys) {
+			t.Errorf("importFills()[%s] keys = %v, want %v", addr, k, keys)
+		}
+	}
+	if v := compact(got[ct+".a"]["vm_id"]); v != "241" {
+		t.Errorf("vm_id fill = %s, want the planned 241", v)
+	}
+	// A real change is not filled: the guard refuses it.
+	changes[1].Change.After["memory"] = json.RawMessage(`[{"dedicated": 1024}]`)
+	if _, ok := importFills(changes)[vm+".b"]["memory"]; ok {
+		t.Error("importFills() fills a real memory change")
+	}
+}
+
+func TestHoldImports(t *testing.T) {
+	config := []byte(`{"resource": {"` + ct + `": {"a": {"vm_id": 241, "lifecycle": {"ignore_changes": ["operating_system"]}}},
+	  "` + vm + `": {"b": {"vm_id": 242}}}}`)
+	fills := map[string]map[string]json.RawMessage{ct + ".a": {"cpu": nil, "console": nil}, vm + ".b": {"migrate": nil}}
+	held, err := holdImports(config, fills)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Resource map[string]map[string]struct {
+			VMID      int `json:"vm_id"`
+			Lifecycle struct {
+				IgnoreChanges []string `json:"ignore_changes"`
+			} `json:"lifecycle"`
+		} `json:"resource"`
+	}
+	if err := json.Unmarshal(held, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Resource[ct]["a"].Lifecycle.IgnoreChanges; !slices.Equal(got, []string{"operating_system", "console", "cpu"}) {
+		t.Errorf("container ignore_changes = %v", got)
+	}
+	if got := doc.Resource[vm]["b"].Lifecycle.IgnoreChanges; !slices.Equal(got, []string{"migrate"}) {
+		t.Errorf("vm ignore_changes = %v", got)
+	}
+	if doc.Resource[ct]["a"].VMID != 241 {
+		t.Error("holdImports() lost a value")
+	}
+	if _, err := holdImports(config, map[string]map[string]json.RawMessage{vm + ".c": {"cpu": nil}}); err == nil {
+		t.Error("holdImports() accepts a resource that is not in the config")
+	}
+}
+
+func TestFillAttributes(t *testing.T) {
+	state := []byte(`{"version": 4, "serial": 7, "lineage": "l", "resources": [
+	  {"mode": "managed", "type": "` + ct + `", "name": "a", "instances": [{"attributes": {"cpu": [], "vm_id": null, "big": 12345678901234567890}}]},
+	  {"mode": "managed", "type": "` + vm + `", "name": "b", "instances": [{"attributes": {"cpu": []}}]}]}`)
+	fills := map[string]map[string]json.RawMessage{
+		ct + ".a":    {"cpu": json.RawMessage(`[{"cores":1}]`), "vm_id": json.RawMessage(`241`)},
+		vm + ".gone": {"cpu": json.RawMessage(`[{"cores":1}]`)},
+	}
+	filled, err := fillAttributes(state, fills)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Serial    int `json:"serial"`
+		Resources []struct {
+			Instances []struct {
+				Attributes map[string]json.RawMessage `json:"attributes"`
+			} `json:"instances"`
+		} `json:"resources"`
+	}
+	if err := json.Unmarshal(filled, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Serial != 8 {
+		t.Errorf("serial = %d, want 8", doc.Serial)
+	}
+	a, b := doc.Resources[0].Instances[0].Attributes, doc.Resources[1].Instances[0].Attributes
+	if compact(a["cpu"]) != `[{"cores":1}]` || compact(a["vm_id"]) != "241" || compact(a["big"]) != "12345678901234567890" {
+		t.Errorf("container attributes = %s %s %s", a["cpu"], a["vm_id"], a["big"])
+	}
+	if compact(b["cpu"]) != "[]" {
+		t.Errorf("vm b was filled: %s", b["cpu"])
+	}
+}
+
+func TestImportUpdates(t *testing.T) {
+	var changes []importChange
+	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
+		t.Fatal(err)
+	}
+	changes[0].Change.Actions = []string{"no-op"}
+	if got := importUpdates(changes); !slices.Equal(got, []string{vm + ".b"}) {
+		t.Errorf("importUpdates() = %v", got)
 	}
 }

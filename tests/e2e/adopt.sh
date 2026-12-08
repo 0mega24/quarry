@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # End to end on the testbed (run on dev-02, which reaches 10.77.0.31:8006): make a container (241)
 # and a VM (242) through the API, not with quarry; write their data with quarry adopt; the import
-# plan changes nothing; apply; plan again: no change; a memory change is one in-place update; a
-# wrong node is refused; an unmatched key makes quarry adopt exit 3. Both guests go at the end.
+# plan changes nothing; apply: no guest restarts and no live value changes; plan again: no change;
+# a memory change is one in-place update; a wrong node is refused; an unmatched key makes quarry
+# adopt exit 3. Both guests go at the end.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -134,20 +135,25 @@ echo "== 6. the import plan of the generated data: imports, nothing added, chang
 out=$(plan "" 2>&1) && rc=0 || rc=$?
 echo "$out" | grep -E "^Plan:|refusing" || true
 [[ $rc == 2 ]] || { echo "FAIL: plan exited $rc, want 2"; tail -20 <<<"$out"; exit 1; }
-grep -qE "Plan: 2 to import, 0 to add, [0-9]+ to change, 0 to destroy" <<<"$out" ||
+# quarry plans again with bpg's written-out defaults held; the saved plan is the last one.
+grep "^Plan:" <<<"$out" | tail -1 | grep -q "Plan: 2 to import, 0 to add, 0 to change, 0 to destroy" ||
   { echo "FAIL: not an import-only plan"; exit 1; }
+# run KIND/VMID: the guest's process and how long it runs; a restart changes both.
+run() { api "$N/$1/status/current" | jq -r '.data | "\(.pid) \(.uptime)"'; }
+lxc_run=$(run lxc/241)
+vm_run=$(run qemu/242)
 "$quarry" apply
-echo "== 7. the apply kept every live value (bpg only writes its defaults out)"
+echo "== 6b. the apply did not restart a guest"
+for g in "lxc/241 $lxc_run" "qemu/242 $vm_run"; do
+  read -r path pid up <<<"$g"
+  read -r pid2 up2 <<<"$(run "$path")"
+  [[ $pid2 == "$pid" && $up2 -ge $up ]] ||
+    { echo "FAIL: the apply restarted $path (pid $pid -> $pid2, uptime $up -> $up2)"; exit 1; }
+done
+echo "== 7. the apply kept every live value"
 for g in lxc/241:lxc qemu/242:vm; do
   live "${g%%:*}" >"$data/${g##*:}-after.json"
-  # Each key keeps its value; the agent's text is normalized; new keys are bpg's written-out defaults.
-  jq -n --slurpfile b "$data/${g##*:}-before.json" --slurpfile a "$data/${g##*:}-after.json" '
-    ($b[0] | del(.agent)) as $b | ($a[0] | del(.agent)) as $a |
-    ([$b | keys[] | select($a[.] != $b[.])] + [$a | keys[] | select($b[.] == null) |
-      select(. as $k | [{k: "console", v: 1}, {k: "tty", v: 2}, {k: "cmode", v: "tty"}, {k: "sockets", v: 1},
-        {k: "numa", v: 0}] | any(.k == $k and .v == $a[$k]) | not)]) as $d |
-    if $d == [] then true else error("changed: \($d)") end' >/dev/null ||
-    { echo "FAIL: the apply changed ${g%%:*}"; diff "$data/${g##*:}-before.json" "$data/${g##*:}-after.json"; exit 1; }
+  diff "$data/${g##*:}-before.json" "$data/${g##*:}-after.json" || { echo "FAIL: the apply changed ${g%%:*}"; exit 1; }
 done
 echo "== 8. plan again: no changes"
 expect 0 plan ""

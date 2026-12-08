@@ -70,4 +70,5 @@ quarry adopt pve-1/241 > hosts/web-01/proxmox.nix
 | `.terraform/`, `.terraform.lock.hcl` | plan (`tofu init`) | OpenTofu's provider links |
 | `plan.bin`, `plan.sha256` | plan | The saved plan and the hash of the config it was made for |
 | `moves.json` | plan | Moves waiting for `quarry move` |
+| `fill.json` | plan | bpg's defaults that apply writes into the state of guests it imports |
 | `terraform.tfstate` | apply | What OpenTofu has made. The one file that is not rebuilt from git. |

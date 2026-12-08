@@ -26,14 +26,17 @@
 
 ## bpg 0.123 imports a guest with its defaults left out
 On import, bpg leaves a block out of the state when all its values are bpg's defaults (container
-console, cpu, memory; VM agent, cpu, memory), and does not read `migrate`, the timeouts or the
-container `vm_id`. The first import plan therefore shows "N to change" for an unchanged guest, and
-the apply writes the defaults out (container `console`, `tty`, `cmode`; VM `sockets`, `numa`, the
-agent text). quarry's import guard accepts exactly these values (`importDefaults` in
-internal/plan/guard.go) and refuses any other change. bpg reads an unset VM `cpu` as qemu64 and an
-unset `balloon` as 0, but Proxmox runs kvm64 and balloons; quarry adopt lists both as unmatched,
-because the guard cannot see them. A container with cores 1 and one with no cores set look the same
-to the guard; quarry adopt lists an unset cores.
+cpu, memory; VM agent, cpu, memory), and does not read `migrate`, the timeouts or the container
+`vm_id`. The import plan therefore shows "N to change" for an unchanged guest. bpg's update of
+these blocks restarts the guest (`reboot_after_update` does not stop it for a container). So
+quarry's import guard accepts exactly these values (`importDefaults` in internal/plan/guard.go),
+plans again with them in `ignore_changes`, and after the apply writes them into the state
+(`fill.json`, `tofu state push`). bpg reads an unset container console as its defaults on every
+refresh; quarry has no console option, so an adopted container keeps its console
+(`ignore_changes`). bpg reads an unset VM `cpu` as qemu64 and an unset `balloon` as 0, but Proxmox
+runs kvm64 and balloons; quarry adopt lists both as unmatched, because the guard cannot see them. A
+container with cores 1 and one with no cores set look the same to the guard; quarry adopt lists an
+unset cores.
 
 ## Node settings stay when removed from the data
 Destroying `proxmox_virtual_environment_dns`, `_time`, `_hosts` or `proxmox_apt_*` only drops it

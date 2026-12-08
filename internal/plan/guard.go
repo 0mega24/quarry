@@ -205,17 +205,10 @@ func importsWithChanges(changes []importChange) []string {
 		if c.Change.Importing == nil || slices.Equal(c.Change.Actions, []string{"no-op"}) {
 			continue
 		}
-		keys := slices.Sorted(maps.Keys(c.Change.Before))
-		for k := range c.Change.After {
-			if _, ok := c.Change.Before[k]; !ok {
-				keys = append(keys, k)
-			}
-		}
 		var diffs []string
-		for _, k := range keys {
-			before, after := compact(c.Change.Before[k]), compact(c.Change.After[k])
-			if before != after && !importNoise(c.Type, k, c.Change.Before[k], c.Change.After[k]) {
-				diffs = append(diffs, fmt.Sprintf("%s %s -> %s", k, before, after))
+		for _, k := range changedKeys(c) {
+			if !importNoise(c.Type, k, c.Change.Before[k], c.Change.After[k]) {
+				diffs = append(diffs, fmt.Sprintf("%s %s -> %s", k, compact(c.Change.Before[k]), compact(c.Change.After[k])))
 			}
 		}
 		if diffs == nil {
@@ -224,6 +217,116 @@ func importsWithChanges(changes []importChange) []string {
 		lines = append(lines, fmt.Sprintf("%s (%s): %s", c.Address, strings.Join(c.Change.Actions, ", "), strings.Join(diffs, "; ")))
 	}
 	return lines
+}
+
+// changedKeys lists the attributes whose value differs between the before and after of a change.
+func changedKeys(c importChange) []string {
+	keys := slices.Sorted(maps.Keys(c.Change.Before))
+	for k := range c.Change.After {
+		if _, ok := c.Change.Before[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	return slices.DeleteFunc(keys, func(k string) bool { return compact(c.Change.Before[k]) == compact(c.Change.After[k]) })
+}
+
+// importFills gives, for each import that also updates, the noise attributes with the value the
+// update would write. bpg's update of such a block restarts the guest, though the values are the
+// ones the guest has. So quarry plans the import with these attributes held and writes the values
+// into the state after the apply: the guest is not touched, and the next plan has no change.
+func importFills(changes []importChange) map[string]map[string]json.RawMessage {
+	fills := map[string]map[string]json.RawMessage{}
+	for _, c := range changes {
+		if c.Change.Importing == nil || !slices.Equal(c.Change.Actions, []string{"update"}) {
+			continue
+		}
+		for _, k := range changedKeys(c) {
+			after, known := c.Change.After[k]
+			if !known || !importNoise(c.Type, k, c.Change.Before[k], after) {
+				continue
+			}
+			if fills[c.Address] == nil {
+				fills[c.Address] = map[string]json.RawMessage{}
+			}
+			fills[c.Address][k] = after
+		}
+	}
+	return fills
+}
+
+// importUpdates names the imports that do more than import.
+func importUpdates(changes []importChange) []string {
+	var names []string
+	for _, c := range changes {
+		if c.Change.Importing != nil && !slices.Equal(c.Change.Actions, []string{"no-op"}) {
+			names = append(names, c.Address)
+		}
+	}
+	return names
+}
+
+// holdImports adds the attributes of fills to the ignore_changes of their resources in the config.
+func holdImports(config []byte, fills map[string]map[string]json.RawMessage) ([]byte, error) {
+	var doc map[string]any
+	dec := json.NewDecoder(bytes.NewReader(config))
+	dec.UseNumber()
+	if err := dec.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("read %s: %w", configFile, err)
+	}
+	resources, _ := doc["resource"].(map[string]any)
+	for addr, keys := range fills {
+		typ, name, _ := strings.Cut(addr, ".")
+		ofType, _ := resources[typ].(map[string]any)
+		res, ok := ofType[name].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("the plan imports %s, which is not in %s", addr, configFile)
+		}
+		lifecycle, _ := res["lifecycle"].(map[string]any)
+		if lifecycle == nil {
+			lifecycle = map[string]any{}
+		}
+		held, _ := lifecycle["ignore_changes"].([]any)
+		for _, k := range slices.Sorted(maps.Keys(keys)) {
+			held = append(held, k)
+		}
+		lifecycle["ignore_changes"] = held
+		res["lifecycle"] = lifecycle
+	}
+	return json.Marshal(doc)
+}
+
+// fillAttributes writes the values of fills into the resources of a pulled state that have them,
+// with the next serial. A resource not in the state (its import did not run) is left out.
+func fillAttributes(state []byte, fills map[string]map[string]json.RawMessage) ([]byte, error) {
+	var doc map[string]any
+	dec := json.NewDecoder(bytes.NewReader(state))
+	dec.UseNumber()
+	if err := dec.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("read the state: %w", err)
+	}
+	resources, _ := doc["resources"].([]any)
+	for _, r := range resources {
+		res, _ := r.(map[string]any)
+		fill := fills[fmt.Sprintf("%v.%v", res["type"], res["name"])]
+		instances, _ := res["instances"].([]any)
+		if res["mode"] != "managed" || fill == nil || len(instances) != 1 {
+			continue
+		}
+		inst, _ := instances[0].(map[string]any)
+		attrs, ok := inst["attributes"].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("state of %v.%v has no attributes", res["type"], res["name"])
+		}
+		for k, v := range fill {
+			attrs[k] = v
+		}
+	}
+	serial, err := strconv.ParseInt(fmt.Sprint(doc["serial"]), 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("state serial: %w", err)
+	}
+	doc["serial"] = serial + 1
+	return json.MarshalIndent(doc, "", "  ")
 }
 
 // importDefaults are the values of the blocks that bpg 0.123 leaves out of an imported guest's state
