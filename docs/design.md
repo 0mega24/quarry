@@ -50,6 +50,9 @@ OpenTofu.
 - `ha` puts the guest under the HA manager, with a node-affinity rule when `ha.nodes` is set.
   Proxmox then owns where the guest runs: `node` is only where it is created, and a failover is
   no change for quarry. Replication jobs keep the direction Proxmox gives them after a failover.
+- Backup jobs are data (`quarry.backups`): schedule, storage, guests by name or all, mode,
+  compression, retention. The storage must allow backup content. PBS storage waits for a decision
+  on how its password reaches the provider without the Nix store.
 - Existing objects are adopted with import blocks; adoption must plan zero changes.
 - Node interfaces quarry names (`nodes.<n>.network`: bridges, bonds, VLANs) are created and changed
   by it; the others (vmbr0, the NICs) stay as they are. A plan that changes node interfaces and
