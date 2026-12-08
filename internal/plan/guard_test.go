@@ -331,6 +331,36 @@ func TestFillAttributes(t *testing.T) {
 	}
 }
 
+func TestNoiseUpdates(t *testing.T) {
+	var changes []importChange
+	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
+		t.Fatal(err)
+	}
+	// The same changes after an import whose fill was lost: the guests are in the state.
+	for i := range changes {
+		changes[i].Change.Importing = nil
+	}
+	imports := []importBlock{{To: ct + ".a", ID: "pve-1/241"}, {To: vm + ".b", ID: "pve-1/242"}}
+	if got := noiseUpdates(changes, imports); !slices.Equal(got, []string{ct + ".a", vm + ".b"}) {
+		t.Errorf("noiseUpdates() = %v, want both guests", got)
+	}
+	if got := noiseUpdates(changes, imports[:1]); !slices.Equal(got, []string{ct + ".a"}) {
+		t.Errorf("noiseUpdates() = %v, want only the adopted guest", got)
+	}
+	// A real change goes through as an update.
+	changes[1].Change.After["memory"] = json.RawMessage(`[{"dedicated": 1024}]`)
+	if got := noiseUpdates(changes, imports); !slices.Equal(got, []string{ct + ".a"}) {
+		t.Errorf("noiseUpdates() = %v, want only the noise-only guest", got)
+	}
+	// An import in this plan is held and filled (holdImportNoise), not refused here.
+	changes[0].Change.Importing = &struct {
+		ID string `json:"id"`
+	}{ID: "pve-1/241"}
+	if got := noiseUpdates(changes, imports); got != nil {
+		t.Errorf("noiseUpdates() = %v, want none", got)
+	}
+}
+
 func TestImportUpdates(t *testing.T) {
 	var changes []importChange
 	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {

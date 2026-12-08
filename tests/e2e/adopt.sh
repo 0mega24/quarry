@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # End to end on the testbed (run on dev-02, which reaches 10.77.0.31:8006): make a container (241)
 # and a VM (242) through the API, not with quarry; write their data with quarry adopt; the import
-# plan changes nothing; apply: no guest restarts and no live value changes; plan again: no change;
-# a memory change is one in-place update; a wrong node is refused; an unmatched key makes quarry
-# adopt exit 3. Both guests go at the end.
+# plan changes nothing; apply with a failed fill: the next plan refuses the noise update when the
+# fill is lost and fills first when it is there; no guest restarts and no live value changes;
+# plan again: no change; a memory change is one in-place update; a wrong node is refused; an
+# unmatched key makes quarry adopt exit 3. Both guests go at the end.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -142,8 +143,20 @@ grep "^Plan:" <<<"$out" | tail -1 | grep -q "Plan: 2 to import, 0 to add, 0 to c
 run() { api "$N/$1/status/current" | jq -r '.data | "\(.pid) \(.uptime)"'; }
 lxc_run=$(run lxc/241)
 vm_run=$(run qemu/242)
-"$quarry" apply
-echo "== 6b. the apply did not restart a guest"
+echo "== 6a. an apply whose fill fails keeps fill.json"
+cp "$QUARRY_DIR/fill.json" "$data/fill.json"
+echo x >"$QUARRY_DIR/fill.json"
+expect 1 "$quarry" apply
+echo "== 6b. with fill.json lost, the plan refuses the noise update of the adopted guests"
+rm "$QUARRY_DIR/fill.json"
+out=$(plan "" 2>&1) && { echo "FAIL: planned"; exit 1; }
+grep -q "refusing to update adopted guests in import noise only" <<<"$out" ||
+  { echo "FAIL: no noise refusal:"; tail -5 <<<"$out"; exit 1; }
+echo "== 6c. with fill.json back, the plan fills the state first and has no changes"
+cp "$data/fill.json" "$QUARRY_DIR/fill.json"
+expect 0 plan ""
+[[ ! -e $QUARRY_DIR/fill.json ]] || { echo "FAIL: fill.json is still there"; exit 1; }
+echo "== 6d. the import did not restart a guest"
 for g in "lxc/241 $lxc_run" "qemu/242 $vm_run"; do
   read -r path pid up <<<"$g"
   read -r pid2 up2 <<<"$(run "$path")"

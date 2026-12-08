@@ -40,6 +40,11 @@ type Work struct {
 // Plan builds the config with `nix build NIXARGS...`, plans it, and saves the plan when it has
 // changes and passes the guards. It reports whether a plan with changes was saved.
 func (w Work) Plan(ctx context.Context, nixArgs []string) (bool, error) {
+	// An apply that stopped before its fill leaves fill.json. The fill goes first: else the plan
+	// updates the noise of the imported guests, and bpg restarts them.
+	if err := w.fillState(ctx); err != nil {
+		return false, err
+	}
 	// Building the config also builds every guest image it names.
 	built, err := w.output(ctx, "nix", append([]string{"build", "--no-link", "--print-out-paths"}, nixArgs...)...)
 	if err != nil {
@@ -236,6 +241,7 @@ func (w Work) guard(ctx context.Context, config []byte) error {
 		Locals struct {
 			Retired []string `json:"quarry_retired"`
 		} `json:"locals"`
+		Import []importBlock `json:"import"`
 	}
 	if err := json.Unmarshal(config, &cfg); err != nil {
 		return fmt.Errorf("read %s: %w", configFile, err)
@@ -252,6 +258,11 @@ func (w Work) guard(ctx context.Context, config []byte) error {
 	}
 	if lines := importsWithChanges(imported.ResourceChanges); len(lines) > 0 {
 		return fmt.Errorf("refusing to import objects and change them in one apply; make the data match the live guest (quarry adopt writes it), adopt, then change it:\n  %s", strings.Join(lines, "\n  "))
+	}
+	if names := noiseUpdates(imported.ResourceChanges, cfg.Import); len(names) > 0 {
+		return fmt.Errorf("refusing to update adopted guests in import noise only, which bpg writes with a restart: %s; "+
+			"the state lost the values quarry writes after the import (fill.json); remove each from the state "+
+			"(tofu -chdir=<work folder> state rm <address>) and plan again to import it again", strings.Join(names, " "))
 	}
 	if disks := droppedDisks(saved.ResourceChanges); len(disks) > 0 {
 		return fmt.Errorf("refusing to detach VM disks, which would lose their data: %s; keep each mount's slot, or retire the guest", strings.Join(disks, ", "))
@@ -464,7 +475,6 @@ func (w Work) path(name string) string { return filepath.Join(w.Dir, name) }
 func (w Work) dropPlan() {
 	_ = os.Remove(w.path(planFile))
 	_ = os.Remove(w.path(hashFile))
-	_ = os.Remove(w.path(fillFile))
 }
 
 // run runs a tool with its output going to the user.

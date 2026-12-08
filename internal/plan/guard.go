@@ -259,6 +259,28 @@ func importFills(changes []importChange) map[string]map[string]json.RawMessage {
 	return fills
 }
 
+// noiseUpdates names the adopted guests, already in the state, that the plan updates in import noise
+// only. That is an import whose fill was lost (fill.json removed): bpg would restart the guest to
+// write values it has.
+func noiseUpdates(changes []importChange, imports []importBlock) []string {
+	adopted := map[string]bool{}
+	for _, imp := range imports {
+		adopted[imp.To] = true
+	}
+	var names []string
+	for _, c := range changes {
+		if c.Change.Importing != nil || !adopted[c.Address] || !slices.Equal(c.Change.Actions, []string{"update"}) ||
+			(c.Type != containerType && c.Type != vmType) {
+			continue
+		}
+		keys := changedKeys(c)
+		if !slices.ContainsFunc(keys, func(k string) bool { return !importNoise(c.Type, k, c.Change.Before[k], c.Change.After[k]) }) {
+			names = append(names, c.Address)
+		}
+	}
+	return names
+}
+
 // importUpdates names the imports that do more than import.
 func importUpdates(changes []importChange) []string {
 	var names []string
