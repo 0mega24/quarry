@@ -184,6 +184,7 @@ func (p proxmox) usedVMIDs(ctx context.Context) (map[int]liveGuest, error) {
 // importChange is one entry of resource_changes, with the whole before and after of the object.
 type importChange struct {
 	Address string `json:"address"`
+	Type    string `json:"type"`
 	Change  struct {
 		Actions   []string                   `json:"actions"`
 		Before    map[string]json.RawMessage `json:"before"`
@@ -212,13 +213,62 @@ func importsWithChanges(changes []importChange) []string {
 		var diffs []string
 		for _, k := range keys {
 			before, after := compact(c.Change.Before[k]), compact(c.Change.After[k])
-			if before != after {
+			if before != after && !importNoise(c.Type, k, c.Change.Before[k], c.Change.After[k]) {
 				diffs = append(diffs, fmt.Sprintf("%s %s -> %s", k, before, after))
 			}
+		}
+		if diffs == nil {
+			continue
 		}
 		lines = append(lines, fmt.Sprintf("%s (%s): %s", c.Address, strings.Join(c.Change.Actions, ", "), strings.Join(diffs, "; ")))
 	}
 	return lines
+}
+
+// importDefaults are the values of the blocks that bpg 0.123 leaves out of an imported guest's state
+// when every value it reads is one of them (compact JSON; null is unset). Container cores: 0 and 1.
+var importDefaults = map[string]map[string]map[string][]string{
+	containerType: {
+		"console": {"enabled": {"true"}, "tty_count": {"2"}, "type": {`"tty"`}},
+		"cpu":     {"architecture": {`"amd64"`}, "cores": {"0", "1"}, "limit": {"0"}, "units": {"0"}},
+		"memory":  {"dedicated": {"512"}, "swap": {"0"}},
+	},
+	vmType: {
+		"agent": {"enabled": {"false"}, "timeout": {`"15m"`}, "trim": {"false"}, "type": {`"virtio"`}, "wait_for_ip": {"[]"}},
+		"cpu": {"affinity": {`""`}, "architecture": {`""`}, "cores": {"1"}, "flags": {"[]"}, "hotplugged": {"0"},
+			"limit": {"0"}, "numa": {"false"}, "sockets": {"1"}, "type": {`"qemu64"`}, "units": {"0"}},
+		"memory": {"dedicated": {"512"}, "floating": {"0"}, "hugepages": {`""`}, "keep_hugepages": {"false"}, "shared": {"0"}},
+	},
+}
+
+// importNoise reports a difference that the import of an unchanged guest shows in bpg 0.123, with
+// no effect on the guest: an attribute only the provider has (migrate, timeouts), the container
+// vm_id that the import leaves unset, and a block at the provider's defaults on one side and left
+// out on the other.
+func importNoise(typ, key string, before, after json.RawMessage) bool {
+	if key == "migrate" || strings.HasPrefix(key, "timeout") || (key == "vm_id" && compact(before) == "null") {
+		return true
+	}
+	defaults, ok := importDefaults[typ][key]
+	if !ok {
+		return false
+	}
+	block := after
+	if compact(after) == "[]" {
+		block = before
+	} else if compact(before) != "[]" {
+		return false
+	}
+	var rows []map[string]json.RawMessage
+	if json.Unmarshal(block, &rows) != nil || len(rows) != 1 {
+		return false
+	}
+	for k, v := range rows[0] {
+		if v := compact(v); v != "null" && !slices.Contains(defaults[k], v) {
+			return false
+		}
+	}
+	return true
 }
 
 // compact shows an attribute value on one line; the plan leaves out one known only after apply.

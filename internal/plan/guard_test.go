@@ -197,3 +197,38 @@ func TestAdoptionErrors(t *testing.T) {
 		})
 	}
 }
+
+// The import of an unchanged container and VM, as bpg 0.123 plans it on the testbed: blocks at the
+// provider's defaults are empty in the imported state, and provider-only attributes are unset.
+const importNoiseJSON = `[
+  {"address": "proxmox_virtual_environment_container.a", "type": "proxmox_virtual_environment_container",
+   "change": {"actions": ["update"], "importing": {"id": "pve-1/241"},
+    "before": {"console": [{"enabled": true, "tty_count": 2, "type": "tty"}], "cpu": [], "memory": [],
+      "migrate": false, "timeout_start": null, "vm_id": null},
+    "after": {"console": [], "cpu": [{"architecture": "amd64", "cores": 1, "limit": 0, "units": null}],
+      "memory": [{"dedicated": 512, "swap": 0}], "migrate": true, "timeout_start": 300, "vm_id": 241}}},
+  {"address": "proxmox_virtual_environment_vm.b", "type": "proxmox_virtual_environment_vm",
+   "change": {"actions": ["update"], "importing": {"id": "pve-1/242"},
+    "before": {"agent": [], "cpu": [], "memory": [], "migrate": false},
+    "after": {"agent": [{"enabled": false, "timeout": "15m", "trim": false, "type": "virtio", "wait_for_ip": []}],
+      "cpu": [{"affinity": null, "architecture": null, "cores": 1, "flags": null, "hotplugged": 0, "limit": 0,
+        "numa": false, "sockets": 1, "type": "qemu64", "units": null}],
+      "memory": [{"dedicated": 512, "floating": 0, "hugepages": null, "keep_hugepages": false, "shared": 0}],
+      "migrate": true}}}
+]`
+
+func TestImportNoiseIsNoChange(t *testing.T) {
+	var changes []importChange
+	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
+		t.Fatal(err)
+	}
+	if got := importsWithChanges(changes); got != nil {
+		t.Errorf("importsWithChanges() = %q, want none", got)
+	}
+	// Memory that is not the default is a change, even where the imported state has no block.
+	changes[1].Change.After["memory"] = json.RawMessage(`[{"dedicated": 1024, "floating": 0, "shared": 0}]`)
+	want := []string{`proxmox_virtual_environment_vm.b (update): memory [] -> [{"dedicated":1024,"floating":0,"shared":0}]`}
+	if got := importsWithChanges(changes); !slices.Equal(got, want) {
+		t.Errorf("importsWithChanges() = %q, want %q", got, want)
+	}
+}
