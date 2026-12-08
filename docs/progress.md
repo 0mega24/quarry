@@ -14,3 +14,4 @@
 - 2026-12-08: M4 step 5, access as data (branch m4-access): roles, groups, users, ACLs, pools; resource names replace @; e2e access green. Tokens and passwords wait for the secrets decision.
 - 2026-12-08: M4 review fixes for quarry move (Codex, 3 high and 1 medium); M4 merged into main. Node DNS, time zone, hosts and apt repositories as data (branch m4-node); e2e node green.
 - 2026-12-08: node settings merged. Node firewall rules and switch as data (branch m4-node-fw); e2e fw: a node rule drops ping to the node. Decision 0004 (secrets) proposed.
+- 2026-12-08: M7 A: VM data disk slots are pinned (required with more than one mount); plan refuses to detach VM disks; e2e vm step 3b.

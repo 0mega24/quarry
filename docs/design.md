@@ -38,7 +38,10 @@ OpenTofu.
 - `quarry plan` refuses to create a guest whose VMID is in use in the cluster. The provider
   otherwise takes over the existing guest without an error.
 - A VM disk is copied from the uploaded qcow2 with `import_from` (API only, no SSH to the node).
-  Data volumes of a VM are more disks (`scsi1` and up, in path order); the guest's NixOS mounts them.
+  Data volumes of a VM are more disks, `scsi<slot>`; the guest's NixOS mounts them. A VM with more
+  than one mount names each mount's slot, so a new mount never takes the number of another.
+  `quarry plan` refuses a plan that detaches a disk from an existing VM (a removed mount, or a
+  changed slot): the data on it would go.
 - Every storage a guest names is in `quarry.storage`, on the guest's node, with the content the
   guest needs (lxc: `rootdir`, `vztmpl`; vm: `images`, `import`). quarry creates the storages that
   are not `external` (dir, NFS, ZFS pool) before the guests that use them.
