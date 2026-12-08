@@ -69,7 +69,7 @@ echo "== 1b. a plan with no state may not take over the guest by its VMID"
   rm -rf "$QUARRY_DIR"
 ) || exit 1
 echo "== 2. it runs"
-[[ $(status) == running ]] || { echo "FAIL: container 201 is not running"; exit 1; }
+running_on quarry-pve-1 || { echo "FAIL: container 201 is not running"; exit 1; }
 echo "== 2b. quarry made the storage e2e-lxc and the data disk is on it"
 api "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-lxc" | jq -e '.data.type == "zfspool"' >/dev/null ||
   { echo "FAIL: storage e2e-lxc is missing"; exit 1; }
