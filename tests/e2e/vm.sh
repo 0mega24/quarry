@@ -81,6 +81,17 @@ echo "== 2c. the backup job e2e-vm backs up 202"
 api "${PROXMOX_VE_ENDPOINT}api2/json/cluster/backup/e2e-vm" |
   jq -e '.data.vmid == "202" and .data.storage == "local" and .data["prune-backups"]["keep-last"] == "2"' >/dev/null ||
   { echo "FAIL: backup job e2e-vm is missing or wrong"; exit 1; }
+echo "== 2d. dev-02's ssh agrees on a host key with the guest (deploy-rs uses this path)"
+# The fleet key has no private half here, so the login itself is refused: "Permission denied"
+# proves the key exchange worked; "no matching host key type" is the bug quarry-2se.12.
+out=""
+for _ in $(seq 30); do
+  out=$(ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+    -J quarry@10.77.0.31 root@10.99.0.22 true 2>&1 || true)
+  grep -qE "Permission denied|no matching host key" <<<"$out" && break
+  sleep 4
+done
+grep -q "Permission denied" <<<"$out" || { echo "FAIL: ssh to the guest: $out"; exit 1; }
 echo "== 3. a second plan has no change"
 expect 0 plan ""
 echo "== 3b. moving the data disk to another slot is refused: it would detach the disk"
