@@ -383,7 +383,7 @@ let
         )
       ]
       ++ map (m: vmDisk m.slot m // { inherit (m) backup; }) (
-        lib.sort (a: b: a.slot < b.slot) (vmMounts g)
+        lib.sort (a: b: a.bus < b.bus || (a.bus == b.bus && a.slot < b.slot)) (vmMounts g)
       );
       # The provider types this as a list of objects, so every key is present; null means unset.
       network_device = map (n: {
