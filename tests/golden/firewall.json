@@ -6,6 +6,12 @@
     "proxmox": {}
   },
   "resource": {
+    "proxmox_node_firewall": {
+      "pve-1": {
+        "enabled": true,
+        "node_name": "pve-1"
+      }
+    },
     "proxmox_virtual_environment_cluster_firewall": {
       "quarry": {
         "enabled": true,
@@ -174,6 +180,25 @@
             "proto": "tcp",
             "source": "+admins",
             "type": "in"
+          }
+        ]
+      },
+      "quarry-node-pve-1": {
+        "depends_on": [
+          "proxmox_virtual_environment_firewall_ipset.admins",
+          "proxmox_virtual_environment_firewall_alias.gateway",
+          "proxmox_virtual_environment_cluster_firewall_security_group.web"
+        ],
+        "node_name": "pve-1",
+        "rule": [
+          {
+            "action": "ACCEPT",
+            "macro": "SSH",
+            "source": "+admins",
+            "type": "in"
+          },
+          {
+            "security_group": "web"
           }
         ]
       }

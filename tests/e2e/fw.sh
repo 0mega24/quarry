@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End to end on the testbed (run on dev-02, which reaches 10.77.0.31:8006): the cluster firewall on,
 # a container whose firewall drops ping from its node, then a rule that lets it in, then all of it
-# removed and the cluster firewall off again.
+# removed and the cluster firewall off again. A node rule drops ping to quarry-pve-1 on the way.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -67,6 +67,20 @@ for _ in $(seq 15); do pings && break; sleep 2; done
 pings || { echo "FAIL: ping is still dropped"; exit 1; }
 echo "== 3. a second plan has no change"
 expect 0 plan "allowPing = true;"
+echo "== 3b. a node rule drops ping to quarry-pve-1"
+expect 2 plan "allowPing = true; nodeRule = true;"
+"$quarry" apply
+api "$E/nodes/quarry-pve-1/firewall/rules" | jq -e 'any(.data[]; .action == "DROP" and .proto == "icmp")' >/dev/null ||
+  { echo "FAIL: no node rule"; exit 1; }
+sleep 15
+if ping -c2 -W2 10.77.0.31 >/dev/null 2>&1; then echo "FAIL: ping to the node got through its DROP rule"; exit 1; fi
+expect 0 plan "allowPing = true; nodeRule = true;"
+echo "== 3c. the node rule removed: ping to the node works again"
+expect 2 plan "allowPing = true;"
+"$quarry" apply
+for _ in $(seq 15); do ping -c1 -W2 10.77.0.31 >/dev/null 2>&1 && break; sleep 2; done
+ping -c2 -W2 10.77.0.31 >/dev/null || { echo "FAIL: ping to the node is still dropped"; exit 1; }
+api "$E/nodes/quarry-pve-1/firewall/rules" | jq -e '.data == []' >/dev/null || { echo "FAIL: node rules left"; exit 1; }
 echo "== 4. retired: the container and the firewall objects go, the cluster firewall is turned off"
 expect 2 plan "guest = false; enable = false; retired = [ \"e2e-fw-01\" ];"
 "$quarry" apply

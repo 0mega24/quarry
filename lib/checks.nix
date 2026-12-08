@@ -305,6 +305,11 @@ lib.concatMap (
   lib.mapAttrsToList (n: rules: ruleErrors "firewall group ${n}" rules) cfg.firewall.groups
 )
 ++ ruleErrors "firewall rules" cfg.firewall.rules
+++ lib.concatLists (
+  lib.mapAttrsToList (
+    name: n: lib.optionals (n.firewall != null) (ruleErrors "node ${name}" n.firewall.rules)
+  ) cfg.nodes
+)
 ++ lib.concatMap vnetErrors vnets
 ++ lib.concatMap (
   st:
