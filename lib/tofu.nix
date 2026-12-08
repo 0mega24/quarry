@@ -177,6 +177,50 @@ let
       depends_on = [ "proxmox_sdn_applier.quarry" ];
     };
 
+  fwRule =
+    r:
+    if r.group != null then
+      { security_group = r.group; } // nonNull { inherit (r) iface comment; }
+    else
+      {
+        type = r.direction;
+        inherit (r) action;
+      }
+      // nonNull {
+        inherit (r)
+          proto
+          dport
+          sport
+          source
+          dest
+          macro
+          iface
+          comment
+          ;
+      };
+
+  # A rule can name an IP set or alias, which must exist first.
+  fwObjects =
+    map (n: "proxmox_virtual_environment_firewall_ipset.${n}") (lib.attrNames cfg.firewall.ipsets)
+    ++ map (n: "proxmox_virtual_environment_firewall_alias.${n}") (lib.attrNames cfg.firewall.aliases);
+
+  fwGroupDeps =
+    rules:
+    map (r: "proxmox_virtual_environment_cluster_firewall_security_group.${r.group}") (
+      lib.filter (r: r.group != null) rules
+    );
+
+  # The guest a firewall resource belongs to, in the provider's terms.
+  fwGuest =
+    name: g:
+    {
+      node_name = g.node;
+      depends_on = [ (guestResource name g) ] ++ fwObjects ++ fwGroupDeps g.firewall.rules;
+    }
+    // (if g.kind == "lxc" then { container_id = g.vmid; } else { vm_id = g.vmid; });
+
+  withFirewall = lib.filterAttrs (_: g: g.firewall != null) cfg.guests;
+
   backupJob =
     id: b:
     {
@@ -233,6 +277,7 @@ let
         }
         // lib.optionalAttrs (n.mac != null) { mac_address = n.mac; }
         // lib.optionalAttrs (n.mtu != null) { inherit (n) mtu; }
+        // lib.optionalAttrs (g.firewall != null) { firewall = true; }
       ) g.nics;
       initialization = {
         hostname = name;
@@ -295,7 +340,8 @@ let
         model = "virtio";
         enabled = null;
         disconnected = false;
-        firewall = false;
+        # The guest's rules apply only to NICs with the firewall flag.
+        firewall = g.firewall != null;
         queues = null;
         rate_limit = null;
         trunks = null;
@@ -365,6 +411,48 @@ let
           }
     );
     proxmox_backup_job = lib.mapAttrs backupJob cfg.backups;
+    proxmox_virtual_environment_cluster_firewall = lib.optionalAttrs (cfg.firewall.enable != null) {
+      quarry = {
+        enabled = cfg.firewall.enable;
+        input_policy = cfg.firewall.inputPolicy;
+        output_policy = cfg.firewall.outputPolicy;
+      };
+    };
+    proxmox_virtual_environment_firewall_alias = lib.mapAttrs (name: cidr: {
+      inherit name cidr;
+    }) cfg.firewall.aliases;
+    proxmox_virtual_environment_firewall_ipset = lib.mapAttrs (name: cidrs: {
+      inherit name;
+      cidr = map (c: { name = c; }) cidrs;
+    }) cfg.firewall.ipsets;
+    proxmox_virtual_environment_cluster_firewall_security_group = lib.mapAttrs (name: rules: {
+      inherit name;
+      rule = map fwRule rules;
+      depends_on = fwObjects;
+    }) cfg.firewall.groups;
+    proxmox_virtual_environment_firewall_rules =
+      lib.mapAttrs (
+        name: g:
+        fwGuest name g
+        // {
+          rule = map fwRule g.firewall.rules;
+        }
+      ) (lib.filterAttrs (_: g: g.firewall.rules != [ ]) withFirewall)
+      // lib.optionalAttrs (cfg.firewall.rules != [ ]) {
+        quarry-cluster = {
+          rule = map fwRule cfg.firewall.rules;
+          depends_on = fwObjects ++ fwGroupDeps cfg.firewall.rules;
+        };
+      };
+    proxmox_virtual_environment_firewall_options = lib.mapAttrs (
+      name: g:
+      fwGuest name g
+      // {
+        enabled = true;
+        input_policy = g.firewall.inputPolicy;
+        output_policy = g.firewall.outputPolicy;
+      }
+    ) withFirewall;
     proxmox_sdn_zone_simple = zonesOf "simple";
     proxmox_sdn_zone_vlan = zonesOf "vlan";
     proxmox_sdn_zone_vxlan = zonesOf "vxlan";
