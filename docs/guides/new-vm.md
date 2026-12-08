@@ -1,0 +1,70 @@
+# Add a NixOS VM
+
+A VM has its own kernel, boots with UEFI, and takes its address and keys from Proxmox cloud-init.
+
+## 1. Write the inside
+
+Import quarry's VM module. It builds a qcow2 UEFI image with the QEMU guest agent, cloud-init and a
+serial console:
+
+```nix
+# flake.nix
+vm-02 = nixpkgs.lib.nixosSystem {
+  system = "x86_64-linux";
+  modules = [ quarry.nixosModules.proxmox-vm ./vm-02.nix ];
+};
+```
+
+```nix
+# vm-02.nix
+{
+  users.users.root.openssh.authorizedKeys.keyFiles = [ ./keys/deploy.pub ];
+
+  # quarry's data disk for /srv/data is scsi1. Formatted on the first boot.
+  fileSystems."/srv/data" = {
+    device = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1";
+    fsType = "ext4";
+    autoFormat = true;
+  };
+
+  system.stateVersion = "26.11";
+}
+```
+
+Do not set the host name or the network in the NixOS config: cloud-init owns them.
+
+## 2. Write the box
+
+```nix
+quarry.guests.vm-02 = {
+  kind = "vm";
+  node = "pve-1";
+  vmid = 304;
+  cores = 2;
+  memoryMiB = 2048;
+  rootfs = { storage = "local"; sizeGiB = 8; };
+  mounts."/srv/data" = { storage = "local"; sizeGiB = 2; };
+  nics = [ {
+    bridge = "vmbr1";
+    mac = "02:00:00:00:03:04";
+    ip = "10.99.0.33/24";
+    gateway = "10.99.0.1";
+  } ];
+  sshKeys = [ (builtins.readFile ./keys/deploy.pub) ];
+  image = quarry.lib.seedImage vm-02;
+};
+```
+
+The storage needs `images` (the disks) and `import` (the uploaded qcow2) in its `content`.
+
+## 3. Plan and apply
+
+`quarry apply` returns when the guest agent answers, about a minute and a half after the upload
+starts. See [the traced run](../deploy-trace.md).
+
+## What you get
+
+- The root disk is a copy of the seed image, grown to `sizeGiB` on the first boot.
+- Each mount is one more empty disk, `scsi1` and up. NixOS formats and mounts it (above). With more
+  than one mount, give each a `slot`; see [Disks and file systems](disks-and-filesystems.md).
+- A VM must run the QEMU guest agent: `quarry apply` waits for it.

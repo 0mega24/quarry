@@ -26,9 +26,12 @@ help: ## Show the targets
 	@awk 'BEGIN {FS = ":.*##"} /^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z-]+:.*##/ {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 ##@ Build
-.PHONY: build clean
+.PHONY: build docs clean
 build: ## Build the CLI (Go, with OpenTofu on its PATH)
 	nix build --no-link .#quarry
+
+docs: ## Build the docs site into result/ (open result/index.html)
+	nix build .#docs
 
 clean: ## Remove result links
 	rm -f result result-*
