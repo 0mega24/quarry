@@ -37,6 +37,7 @@ in
           "rootdir"
           "vztmpl"
           "import"
+          "backup"
         ];
       };
     }
@@ -57,6 +58,18 @@ in
       else
         { }
     );
+    # A nightly backup of the guest, with it while it exists.
+    backups =
+      if guest then
+        {
+          "e2e-${test}" = {
+            storage = "local";
+            guests = [ "e2e-${test}-01" ];
+            keep.last = 2;
+          };
+        }
+      else
+        { };
     guests =
       if !guest then
         { }

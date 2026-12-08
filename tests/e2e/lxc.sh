@@ -56,6 +56,7 @@ if status >/dev/null 2>&1; then
 fi
 # ... and its storage, which a new run creates again.
 api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-lxc" >/dev/null 2>&1 || true
+api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/cluster/backup/e2e-lxc" >/dev/null 2>&1 || true
 
 echo "== 1. create"
 expect 2 plan ""
@@ -75,6 +76,10 @@ api "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-lxc" | jq -e '.data.type == "zf
 api "${PROXMOX_VE_ENDPOINT}api2/json/nodes/quarry-pve-1/storage/e2e-lxc/content" |
   jq -e '[.data[].volid] | any(startswith("e2e-lxc:") and contains("-201-"))' >/dev/null ||
   { echo "FAIL: no disk of 201 on e2e-lxc"; exit 1; }
+echo "== 2c. the backup job e2e-lxc backs up 201"
+api "${PROXMOX_VE_ENDPOINT}api2/json/cluster/backup/e2e-lxc" |
+  jq -e '.data.vmid == "201" and .data.storage == "local" and .data["prune-backups"]["keep-last"] == "2"' >/dev/null ||
+  { echo "FAIL: backup job e2e-lxc is missing or wrong"; exit 1; }
 echo "== 3. a second plan has no change"
 expect 0 plan ""
 echo "== 4. a new node migrates the container"
@@ -90,6 +95,9 @@ echo "== 6. retired and removed: destroyed"
 expect 2 plan "guest = false; retired = [ \"e2e-lxc-01\" ];"
 "$quarry" apply
 if status >/dev/null 2>&1; then echo "FAIL: container 201 still exists"; exit 1; fi
+if api "${PROXMOX_VE_ENDPOINT}api2/json/cluster/backup/e2e-lxc" >/dev/null 2>&1; then
+  echo "FAIL: backup job e2e-lxc still exists"; exit 1
+fi
 if api "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-lxc" >/dev/null 2>&1; then
   echo "FAIL: storage e2e-lxc still exists"; exit 1
 fi

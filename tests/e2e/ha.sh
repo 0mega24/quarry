@@ -91,6 +91,7 @@ if status >/dev/null 2>&1; then
 fi
 api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/cluster/ha/rules/quarry-e2e-ha-01" >/dev/null 2>&1 || true
 api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/storage/e2e-ha" >/dev/null 2>&1 || true
+api -X DELETE "${PROXMOX_VE_ENDPOINT}api2/json/cluster/backup/e2e-ha" >/dev/null 2>&1 || true
 # ... and replicas, which block a new replication job.
 for ip in 10.77.0.31 10.77.0.32 10.77.0.33; do
   for v in $(volumes $ip); do on $ip "sudo zfs destroy -r $v"; done
