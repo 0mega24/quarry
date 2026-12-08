@@ -2,7 +2,14 @@
 # and a container that drops what its rules do not allow.
 {
   quarry = {
-    nodes.pve-1 = { };
+    nodes.pve-1.firewall.rules = [
+      {
+        action = "ACCEPT";
+        source = "+admins";
+        macro = "SSH";
+      }
+      { group = "web"; }
+    ];
     storage.local = {
       type = "dir";
       external = true;

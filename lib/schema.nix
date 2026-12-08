@@ -139,6 +139,26 @@ let
         default = null;
         description = "The whole /etc/hosts, address to names; null leaves it alone. It must name the node.";
       };
+      firewall = mkOption {
+        type = types.nullOr (
+          types.submodule {
+            options = {
+              enable = mkOption {
+                type = types.bool;
+                default = true;
+                description = "Apply the node's rules; the cluster policies still decide the rest.";
+              };
+              rules = mkOption {
+                type = types.listOf firewallRule;
+                default = [ ];
+                description = "Node rules, first match wins.";
+              };
+            };
+          }
+        );
+        default = null;
+        description = "The node's own firewall; null leaves it alone.";
+      };
       apt = mkOption {
         type = types.attrsOf types.bool;
         default = { };

@@ -1,17 +1,30 @@
 # The firewall end-to-end data: the cluster firewall on (input policy ACCEPT, so the nodes stay
 # reachable), an IP set, an alias, a security group, and a container that drops what its rules do
-# not allow, in the states tests/e2e/fw.sh walks through.
+# not allow, and a node rule that drops ping to quarry-pve-1, in the states tests/e2e/fw.sh walks
+# through.
 {
   image,
   guest ? true,
   allowPing ? false,
+  nodeRule ? false,
   enable ? true,
   retired ? [ ],
 }:
 {
   quarry = {
     inherit retired;
-    nodes.quarry-pve-1 = { };
+    nodes.quarry-pve-1 =
+      if nodeRule then
+        {
+          firewall.rules = [
+            {
+              action = "DROP";
+              proto = "icmp";
+            }
+          ];
+        }
+      else
+        { };
     storage.local = {
       type = "dir";
       external = true;

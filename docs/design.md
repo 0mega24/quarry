@@ -55,7 +55,8 @@ OpenTofu.
   Proxmox then owns where the guest runs: `node` is only where it is created, and a failover is
   no change for quarry. Replication jobs keep the direction Proxmox gives them after a failover.
 - The firewall is data: the cluster switch and policies (only when `firewall.enable` is set),
-  aliases, IP sets, security groups, cluster rules, and each guest's own policies and rules. A
+  aliases, IP sets, security groups, cluster rules, each node's rules, and each guest's own
+  policies and rules. A
   guest with a firewall gets the firewall flag on its NICs. Rules that name a group or IP set are
   checked.
 - Node settings are data, each one only when set: DNS (at most 3 servers), time zone, the whole

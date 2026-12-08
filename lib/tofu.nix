@@ -525,7 +525,19 @@ let
           rule = map fwRule cfg.firewall.rules;
           depends_on = fwObjects ++ fwGroupDeps cfg.firewall.rules;
         };
-      };
+      }
+      // lib.mapAttrs' (
+        node: n:
+        lib.nameValuePair "quarry-node-${node}" {
+          node_name = node;
+          rule = map fwRule n.firewall.rules;
+          depends_on = fwObjects ++ fwGroupDeps n.firewall.rules;
+        }
+      ) (lib.filterAttrs (_: n: n.firewall != null && n.firewall.rules != [ ]) cfg.nodes);
+    proxmox_node_firewall = lib.mapAttrs (node: n: {
+      node_name = node;
+      enabled = n.firewall.enable;
+    }) (lib.filterAttrs (_: n: n.firewall != null) cfg.nodes);
     proxmox_virtual_environment_firewall_options = lib.mapAttrs (
       name: g:
       fwGuest name g
