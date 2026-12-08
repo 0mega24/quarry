@@ -17,3 +17,8 @@
 - quarry plan fails while a node that holds a guest's seed file is down (OpenTofu refreshes every resource). Plan after the node returns.
 - The HA e2e powers quarry-pve-2 through vector, which only the laptop reaches as root: `make e2e-ha` runs on the laptop and drives dev-02.
 - A failed replication run can leave replica volumes on the target; a new job then fails with "No common base snapshot". tests/e2e/ha.sh removes them first.
+- Proxmox SDN needs `source /etc/network/interfaces.d/sdn` in each node's /etc/network/interfaces. Without it, `proxmox_sdn_applier` still reports success and no vnet comes up (the testbed's install-pve.sh adds it).
+- A VXLAN vnet needs `tag` (the VNI); the API error is "missing vxlan tag".
+- bpg 0.123 migrates on a node change without `targetstorage`: the guest's storage IDs must exist on the target node. It then moves VM disks in a second step.
+- Proxmox refuses some storage-type changes in one migration: a container zfspool subvol to a dir storage, and a VM cloud-init qcow2 on a dir storage to a zfspool. Migrate, then move the disk.
+- `pct move-volume` (API `move_volume`) works on a stopped container; the provider has no such call.
