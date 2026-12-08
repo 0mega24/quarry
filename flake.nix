@@ -61,6 +61,11 @@
               { system.stateVersion = "26.11"; }
             ];
           }).config.system.build.image;
+        e2e-disks-image =
+          (nixpkgs.lib.nixosSystem {
+            inherit system;
+            modules = [ ./tests/e2e/disks-guest.nix ];
+          }).config.system.build.image;
       };
 
       devShells.${system}.default = pkgs.mkShellNoCC {
