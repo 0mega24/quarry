@@ -85,6 +85,14 @@ in
           assertion = btrfs -> cfg.btrfsSubvolumes ? "/";
           message = "quarry.vm.btrfsSubvolumes must have a subvolume for \"/\".";
         }
+        {
+          # inImage places the store only in the / or /nix subvolume; a deeper one would hide it.
+          assertion =
+            !lib.any (p: p == "/nix/store" || lib.hasPrefix "/nix/store/" p) (
+              lib.attrNames cfg.btrfsSubvolumes
+            );
+          message = "quarry.vm.btrfsSubvolumes: /nix/store must stay in the / or /nix subvolume.";
+        }
       ];
 
       # disk-image.nix keeps the ESP, the root label, growpart and autoResize (x-systemd.growfs,
