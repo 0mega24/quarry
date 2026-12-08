@@ -72,6 +72,9 @@
           pkgs.jq
           pkgs.go
         ];
+        # No C compiler here: with cgo on, Go links test binaries against a glibc the shell does
+        # not bring, which a machine may not have.
+        env.CGO_ENABLED = "0";
       };
 
       formatter.${system} = pkgs.nixfmt;
