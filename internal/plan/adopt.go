@@ -22,9 +22,12 @@ type liveData struct {
 	Pool   string
 	Config map[string]string
 
-	// Firewall is the guest's firewall options; Rules its rules in order.
+	// Firewall is the guest's firewall options; Rules its rules in order; IPSets and Aliases its
+	// own ipsets and aliases, which quarry does not have.
 	Firewall map[string]string
 	Rules    []map[string]string
+	IPSets   []map[string]string
+	Aliases  []map[string]string
 
 	// HA is the guest's HA resource (nil: none); HARules the HA rules that name it.
 	HA      map[string]string
@@ -79,6 +82,12 @@ func Adopt(ctx context.Context, target, name string, out io.Writer) ([]string, e
 		return nil, err
 	}
 	if g.Rules, err = getList(ctx, api, base+"/firewall/rules"); err != nil {
+		return nil, err
+	}
+	if g.IPSets, err = getList(ctx, api, base+"/firewall/ipset"); err != nil {
+		return nil, err
+	}
+	if g.Aliases, err = getList(ctx, api, base+"/firewall/aliases"); err != nil {
 		return nil, err
 	}
 	sid := haSID(live.Type, vmid)
@@ -240,6 +249,12 @@ func adoptData(g liveData) (string, []string) {
 		w.set("pool", nixStr(g.Pool))
 	}
 	firewall := a.firewall(g.Firewall, g.Rules)
+	for _, s := range g.IPSets {
+		a.miss("firewall ipset %s: quarry has no guest ipsets", s["name"])
+	}
+	for _, s := range g.Aliases {
+		a.miss("firewall alias %s: quarry has no guest aliases", s["name"])
+	}
 	a.replication(g.VMID, g.Jobs)
 	a.ha(g.Name, g.HA, g.HARules)
 	w.close("};")
@@ -363,7 +378,8 @@ func (a *adopter) container(name string) {
 			p := mounts[path]
 			w.open(nixStr(path) + " = {")
 			a.volume(path, p["volume"], p["size"])
-			if p["backup"] == "0" {
+			// Proxmox backs up a mount point only with backup=1.
+			if p["backup"] != "1" {
 				w.set("backup", "false")
 			}
 			w.close("};")
@@ -493,9 +509,15 @@ func (a *adopter) vm(name string) {
 	} else {
 		a.miss("efidisk0: unset; quarry adds an EFI disk")
 	}
-	// Proxmox boots scsi0 by default; quarry names another root bus in the boot order.
-	if b, _ := a.take("boot"); bus != "scsi" && b != "order="+rootKey {
+	// Proxmox boots scsi0 by default; quarry names another root bus in the boot order, and keeps a
+	// scsi root's boot order only while the root is first.
+	b, _ := a.take("boot")
+	first, _, _ := strings.Cut(strings.TrimPrefix(b, "order="), ";")
+	switch {
+	case bus != "scsi" && b != "order="+rootKey:
 		a.miss("boot: %s; quarry sets order=%s", orUnset(b), rootKey)
+	case bus == "scsi" && b != "" && first != rootKey:
+		a.miss("boot: %s; quarry boots the root disk %s first", b, rootKey)
 	}
 	if len(mounts) > 0 {
 		w.open("mounts = {")

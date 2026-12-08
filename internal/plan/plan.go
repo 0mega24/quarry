@@ -327,6 +327,9 @@ func (w Work) checkAdoptions(ctx context.Context, config []byte) error {
 	if err := json.Unmarshal(config, &res); err != nil {
 		return fmt.Errorf("read %s: %w", configFile, err)
 	}
+	for _, name := range keysNotApplied(cfg.Import, res.Resource) {
+		fmt.Fprintf(w.Stdout, "quarry: guest %s is adopted: its sshKeys and cloudInitUser are not applied; put keys into the guest yourself\n", name)
+	}
 	var diffs []string
 	for _, imp := range cfg.Import {
 		typ, name, _ := strings.Cut(imp.To, ".")

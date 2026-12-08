@@ -2,6 +2,7 @@ package plan
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -180,6 +181,9 @@ func TestAdoptUnmatched(t *testing.T) {
 	delete(g.Config, "balloon")
 	delete(g.Config, "cpu")
 	delete(g.Config, "agent")
+	g.Config["boot"] = "order=net0;scsi0"
+	g.IPSets = []map[string]string{{"name": "admins"}}
+	g.Aliases = []map[string]string{{"name": "db", "cidr": "10.0.0.5"}}
 	g.Config["description"] = "made by hand"
 	g.Config["net0"] = "virtio=02:00:00:00:02:42,bridge=vmbr1,tag=5"
 	g.HA["failback"] = "0"
@@ -187,8 +191,11 @@ func TestAdoptUnmatched(t *testing.T) {
 	want := []string{
 		"agent: unset; quarry sets agent=0 or 1",
 		"balloon: unset (Proxmox balloons the memory); quarry sets balloon=0",
+		"boot: order=net0;scsi0; quarry boots the root disk scsi0 first",
 		"cpu: unset (Proxmox runs kvm64); quarry sets qemu64",
 		"description: made by hand",
+		"firewall alias db: quarry has no guest aliases",
+		"firewall ipset admins: quarry has no guest ipsets",
 		"ha.failback: 0",
 		"net0.firewall: unset; quarry sets it on every NIC of a guest with a firewall",
 		"net0.tag: 5",
@@ -211,5 +218,20 @@ func TestAdoptUnsetSwap(t *testing.T) {
 	_, unmatched := adoptData(g)
 	if want := []string{"swap: unset (Proxmox gives 512); quarry sets a number"}; !slices.Equal(unmatched, want) {
 		t.Errorf("unmatched = %q, want %q", unmatched, want)
+	}
+}
+
+// Proxmox backs up a container mount point only with backup=1.
+func TestAdoptMountBackup(t *testing.T) {
+	g := testbedContainer()
+	g.Config["mp0"] = "local:241/vm-241-disk-1.raw,mp=/srv/data,size=1G"
+	g.Config["mp1"] = "local:241/vm-241-disk-2.raw,mp=/srv/logs,size=1G,backup=1"
+	nix, _ := adoptData(g)
+	data := nix[strings.Index(nix, `"/srv/data"`):strings.Index(nix, `"/srv/logs"`)]
+	if !strings.Contains(data, "backup = false;") {
+		t.Errorf("mount without a backup key:\n%s\nwant backup = false", data)
+	}
+	if logs := nix[strings.Index(nix, `"/srv/logs"`):]; strings.Contains(logs[:strings.Index(logs, "};")], "backup") {
+		t.Errorf("mount with backup=1 has a backup line:\n%s", logs)
 	}
 }

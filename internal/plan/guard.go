@@ -211,10 +211,15 @@ func importsWithChanges(changes []importChange) []string {
 				diffs = append(diffs, fmt.Sprintf("%s %s -> %s", k, compact(c.Change.Before[k]), compact(c.Change.After[k])))
 			}
 		}
-		if diffs == nil {
+		// Noise is accepted only in an update; a replace would make the guest again.
+		if diffs == nil && slices.Equal(c.Change.Actions, []string{"update"}) {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("%s (%s): %s", c.Address, strings.Join(c.Change.Actions, ", "), strings.Join(diffs, "; ")))
+		line := fmt.Sprintf("%s (%s)", c.Address, strings.Join(c.Change.Actions, ", "))
+		if diffs != nil {
+			line += ": " + strings.Join(diffs, "; ")
+		}
+		lines = append(lines, line)
 	}
 	return lines
 }
@@ -481,4 +486,25 @@ func unreadKeys(typ string, live map[string]string, data guestValues) []string {
 	check("balloon", live["balloon"], "0")
 	check("agent", props(live["agent"], "enabled")["enabled"], map[bool]string{true: "1", false: "0"}[data.Agent.Enabled != nil && *data.Agent.Enabled])
 	return diffs
+}
+
+// keysNotApplied names the adopted guests whose data has SSH keys. quarry never applies them
+// (createdOnly in lib/tofu.nix): Proxmox does not show the keys of a guest it did not make.
+func keysNotApplied(imports []importBlock, resources map[string]map[string]json.RawMessage) []string {
+	var names []string
+	for _, imp := range imports {
+		typ, name, _ := strings.Cut(imp.To, ".")
+		if typ != containerType && typ != vmType {
+			continue
+		}
+		var r struct {
+			Initialization struct {
+				UserAccount json.RawMessage `json:"user_account"`
+			} `json:"initialization"`
+		}
+		if json.Unmarshal(resources[typ][name], &r) == nil && r.Initialization.UserAccount != nil {
+			names = append(names, name)
+		}
+	}
+	return names
 }

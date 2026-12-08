@@ -88,9 +88,9 @@ func newRoot(stdout, stderr io.Writer, code *int) *cobra.Command {
 
 Exits 0 when there is nothing to change, 2 when a plan with changes is saved, and 1 when it refuses:
 a guest to destroy that is not in quarry.retired, a guest to create whose VMID is in use, a guest
-to adopt that is not on the data's node or of its kind, an import that also changes what it
-imports, a disk to detach from a VM, node networks and guests changed together, or moves that
-quarry move must make first.`,
+to adopt that is not on the data's node or of its kind or has an unset key that bpg reads as its
+default, an import that also changes or replaces what it imports, a disk to detach from a VM,
+node networks and guests changed together, or moves that quarry move must make first.`,
 		Example: "  quarry plan .#proxmox",
 		// The arguments belong to nix build (--impure, --expr ...), so cobra must not parse them.
 		DisableFlagParsing: true,

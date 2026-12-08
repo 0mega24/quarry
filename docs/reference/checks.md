@@ -39,7 +39,7 @@ These read the saved plan, because only the plan knows what OpenTofu is about to
 | Node network changes and guest changes are planned apart | Reloading a node's network can cut it off while guests are made on it. |
 | An adopted guest that is not in the state yet must exist: its VMID in use, on the data's node, of the data's kind | Otherwise the data names another guest, or none. This check runs before OpenTofu plans. |
 | An adopted guest that is not in the state yet must have container `cores` and `swap`, or VM `cpu`, `balloon` and `agent`, set as the data says | bpg reads these as its defaults when unset, so the import plan cannot show a difference. This check runs before OpenTofu plans. |
-| A plan that imports an object may not also change it (bpg's defaults on import excepted) | A mistake in the data would reach the live guest in the same apply as the import. |
+| A plan that imports an object may not also change or replace it (bpg's defaults in an update excepted) | A mistake in the data would reach the live guest in the same apply as the import. |
 | Moves the provider cannot make go through `quarry move` first | The provider would replace a container to move its volume, or migrate a VM without its storage change. |
 
 Each refusal says what to do next: retire the guest, choose another VMID, keep the slot, apply the

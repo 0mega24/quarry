@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -373,5 +374,33 @@ func TestUnreadKeys(t *testing.T) {
 	vmData.CPU.Type = &kvm
 	if got := unreadKeys(vm, map[string]string{"cpu": "kvm64", "balloon": "0", "agent": "0"}, vmData); got != nil {
 		t.Errorf("unreadKeys() with the data's cpu type = %q, want none", got)
+	}
+}
+
+// An import that replaces is refused even when its differences are only bpg's defaults.
+func TestImportReplaceIsRefused(t *testing.T) {
+	var changes []importChange
+	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
+		t.Fatal(err)
+	}
+	changes[1].Change.Actions = []string{"delete", "create"}
+	got := importsWithChanges(changes)
+	if len(got) != 1 || !strings.HasPrefix(got[0], vm+".b (delete, create)") {
+		t.Errorf("importsWithChanges() = %q, want the replace of b", got)
+	}
+	if _, ok := importFills(changes)[vm+".b"]; ok {
+		t.Error("importFills() fills a replace")
+	}
+}
+
+func TestKeysNotApplied(t *testing.T) {
+	resources := map[string]map[string]json.RawMessage{
+		ct: {"a": json.RawMessage(`{"initialization": {"user_account": {"keys": ["k"]}}}`)},
+		vm: {"b": json.RawMessage(`{"initialization": {"ip_config": []}}`),
+			"c": json.RawMessage(`{"initialization": {"user_account": {"keys": ["k"]}}}`)},
+	}
+	imports := []importBlock{{To: ct + ".a", ID: "pve-1/241"}, {To: vm + ".b", ID: "pve-1/242"}, {To: "proxmox_pool_membership.a"}}
+	if got := keysNotApplied(imports, resources); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("keysNotApplied() = %q, want [a]", got)
 	}
 }

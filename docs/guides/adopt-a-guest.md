@@ -88,6 +88,30 @@ pvesh set /pools/<pool> --vms <vmid>
 
 A pool that quarry did not make cannot be adopted yet: quarry would try to create it.
 
+## A VM that quarry cannot adopt yet
+
+quarry makes every VM with q35, OVMF (UEFI) with a 4m EFI disk, and a cloud-init drive on ide2.
+`quarry adopt` lists a VM that differs (`machine`, `bios`, `efidisk0: unset`, `cloud-init drive:
+none`), and the import plan refuses it: the apply would change the firmware or add disks. A VM with
+SeaBIOS or i440fx, no EFI disk or no cloud-init drive cannot be adopted yet. Do one of these:
+
+- Leave it out of the data. quarry does not touch a guest that is not in the data.
+- Convert it first, as root on its node, then run `quarry adopt` again. For a VM with SeaBIOS the
+  guest must also boot with UEFI (an EFI system partition and a UEFI boot loader), or it does not
+  start after the change:
+
+  ```sh
+  qm set 242 --machine q35 --bios ovmf --efidisk0 local:1,efitype=4m
+  qm set 242 --ide2 local:cloudinit   # the storage of the root disk
+  ```
+
+## SSH keys of an adopted guest
+
+Proxmox writes a guest's SSH keys only at creation and does not show them. So quarry ignores
+`sshKeys` and `cloudInitUser` of an adopted guest, also after the adoption: a change to them never
+reaches the guest, and quarry plan says so for each adopted guest that has keys in the data. Put
+new keys into the guest yourself, for example with your deploy tool.
+
 ## Changes after adoption
 
 Change the data and plan as for any guest, for example `memoryMiB = 1024;`. The plan shows one
