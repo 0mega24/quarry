@@ -33,3 +33,9 @@ them. On the testbed, cloud-init writes /etc/hosts again at boot (`manage_etc_ho
 The node can finish an upload while the client connection drops (seen as `upload: EOF` during a
 pveproxy reload). The file then exists on the node but not in the state, and the next apply fails
 on it. tests/e2e/foreign.sh removes its own seed files first; outside tests, delete the file by hand.
+
+## VM roots other than ext4
+make-disk-image makes only ext4 in a partition table, so xfs and btrfs seeds come from systemd-repart
+(decision 0005). They boot a UKI from the ESP's fallback path until the first switch installs
+systemd-boot entries; the seed's UKI stays in `/boot/EFI/Linux` as an extra boot entry. Their store
+has no Nix database until the `register-nix-paths` unit runs at first boot.

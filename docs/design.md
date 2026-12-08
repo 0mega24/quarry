@@ -48,6 +48,9 @@ OpenTofu.
   so a pinned `pkgs.fetchurl` defines it in Nix. `cloudInitUser` gets `sshKeys`; `guestAgent =
   false` for an image without qemu-guest-agent (the provider waits for the agent otherwise).
   `cpuType` sets the QEMU CPU type (`host` for nested KVM); null keeps the Proxmox default.
+- A VM's root is ext4, xfs or btrfs (`quarry.vm.rootFsType` in the guest's NixOS config). ext4
+  comes from make-disk-image as before; xfs and btrfs from the repart image builder (decision 0005).
+  Every type grows to the VM disk at boot (growpart, then systemd-growfs).
 - Every storage a guest names is in `quarry.storage`, on the guest's node, with the content the
   guest needs (lxc: `rootdir`, `vztmpl`; vm: `images`, `import`). quarry creates the storages that
   are not `external` (dir, NFS, ZFS pool) before the guests that use them.

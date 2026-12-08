@@ -12,6 +12,19 @@
       pkgs = nixpkgs.legacyPackages.${system};
       # OpenTofu with the bpg provider from nixpkgs: no registry download at init.
       tofu = pkgs.opentofu.withPlugins (p: [ p.bpg_proxmox ]);
+      # The seed image of a quarry VM with the given root file system type.
+      vmImage =
+        rootFsType:
+        (nixpkgs.lib.nixosSystem {
+          inherit system;
+          modules = [
+            ./modules/proxmox-vm.nix
+            {
+              system.stateVersion = "26.11";
+              quarry.vm = { inherit rootFsType; };
+            }
+          ];
+        }).config.system.build.image;
     in
     {
       lib = import ./lib { inherit (nixpkgs) lib; };
@@ -53,14 +66,9 @@
             inherit system;
             modules = [ ./tests/e2e/guest.nix ];
           }).config.system.build.tarball;
-        e2e-vm-image =
-          (nixpkgs.lib.nixosSystem {
-            inherit system;
-            modules = [
-              ./modules/proxmox-vm.nix
-              { system.stateVersion = "26.11"; }
-            ];
-          }).config.system.build.image;
+        e2e-vm-image = vmImage "ext4";
+        e2e-vm-image-xfs = vmImage "xfs";
+        e2e-vm-image-btrfs = vmImage "btrfs";
         e2e-disks-image =
           (nixpkgs.lib.nixosSystem {
             inherit system;

@@ -38,6 +38,32 @@ for f in tests/fixtures/good/*.nix; do
   fi
 done
 
+# A btrfs subvolume at or under /nix/store would hide the store the image puts in its parent.
+want="quarry.vm.btrfsSubvolumes: /nix/store must stay in the / or /nix subvolume"
+got=$(nix eval --raw --impure --expr "
+  let nixpkgs = (builtins.getFlake (toString ./.)).inputs.nixpkgs;
+  in (nixpkgs.lib.nixosSystem {
+    system = \"x86_64-linux\";
+    modules = [ ./modules/proxmox-vm.nix {
+      system.stateVersion = \"26.11\";
+      quarry.vm = { rootFsType = \"btrfs\"; btrfsSubvolumes = { \"/\" = \"@\"; \"/nix/store\" = \"@store\"; }; };
+    } ];
+  }).config.system.build.toplevel.drvPath" 2>&1 || true)
+if grep -qF -- "$want" <<<"$got"; then
+  echo "ok   btrfs subvolume on /nix/store is refused"
+else
+  echo "FAIL btrfs subvolume on /nix/store: want '$want', got:"; tail -3 <<<"$got"; fails=$((fails + 1))
+fi
+
+# The VM seed image of each root file system type must evaluate (nix build of them is in e2e).
+for img in e2e-vm-image e2e-vm-image-xfs e2e-vm-image-btrfs; do
+  if got=$(nix eval --raw ".#$img.drvPath" 2>&1); then
+    echo "ok   .#$img"
+  else
+    echo "FAIL .#$img:"; sed 's/^/     /' <<<"$got" | tail -5; fails=$((fails + 1))
+  fi
+done
+
 # The golden files must also be valid for the real provider schema (no cluster needed).
 if command -v tofu >/dev/null; then
   work=$(mktemp -d)
