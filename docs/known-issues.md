@@ -23,3 +23,8 @@
 - Proxmox refuses some storage-type changes in one migration: a container zfspool subvol to a dir storage, and a VM cloud-init qcow2 on a dir storage to a zfspool. Migrate, then move the disk.
 - `pct move-volume` (API `move_volume`) works on a stopped container; the provider has no such call, so quarry move makes it.
 - After quarry move migrates a VM, the next plan re-uploads its seed file on the new node (as on any node change).
+
+## Node settings stay when removed from the data
+Destroying `proxmox_virtual_environment_dns`, `_time`, `_hosts` or `proxmox_apt_*` only drops it
+from the state; the node keeps the last values. Put the values you want back first, then remove
+them. On the testbed, cloud-init writes /etc/hosts again at boot (`manage_etc_hosts`).
