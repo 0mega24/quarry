@@ -107,6 +107,31 @@ let
       )
     );
 
+  # Errors in a list of firewall rules, each prefixed with who owns the list.
+  ruleErrors =
+    owner: rules:
+    lib.unique (
+      lib.concatMap (
+        r:
+        lib.optional (
+          r.group != null && !cfg.firewall.groups ? ${r.group}
+        ) "${owner}: firewall group ${r.group} is not in quarry.firewall.groups"
+        ++ lib.optional (
+          r.group == null && r.action == null
+        ) "${owner}: a firewall rule needs an action or a group"
+        ++ map (set: "${owner}: firewall ipset ${set} is not in quarry.firewall.ipsets") (
+          lib.filter (set: !cfg.firewall.ipsets ? ${set}) (
+            map (lib.removePrefix "+") (
+              lib.filter (a: a != null && lib.hasPrefix "+" a) [
+                r.source
+                r.dest
+              ]
+            )
+          )
+        )
+      ) rules
+    );
+
   backupErrors =
     id: b:
     let
@@ -185,6 +210,13 @@ lib.concatMap (
 ++ lib.concatMap nicVnetErrors guests
 ++ lib.concatMap zoneErrors zones
 ++ lib.concatLists (lib.mapAttrsToList backupErrors cfg.backups)
+++ lib.concatMap (
+  g: lib.optionals (g.firewall != null) (ruleErrors "guest ${g.name}" g.firewall.rules)
+) guests
+++ lib.concatLists (
+  lib.mapAttrsToList (n: rules: ruleErrors "firewall group ${n}" rules) cfg.firewall.groups
+)
+++ ruleErrors "firewall rules" cfg.firewall.rules
 ++ lib.concatMap vnetErrors vnets
 ++ lib.concatMap (
   st:

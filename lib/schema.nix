@@ -182,6 +182,56 @@ let
     };
   };
 
+  policy = types.enum [
+    "ACCEPT"
+    "DROP"
+    "REJECT"
+  ];
+
+  # One firewall rule, in Proxmox's terms. A rule with a group takes that security group's rules.
+  firewallRule = types.submodule {
+    options =
+      lib.genAttrs
+        [
+          "proto"
+          "dport"
+          "sport"
+          "source"
+          "dest"
+          "macro"
+          "iface"
+          "comment"
+        ]
+        (
+          k:
+          mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            description = "Rule ${k} (Proxmox syntax: +name is an IP set, a bare name an alias).";
+          }
+        )
+      // {
+        action = mkOption {
+          type = types.nullOr policy;
+          default = null;
+          description = "What a match does; not with group.";
+        };
+        group = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = "A security group from quarry.firewall.groups.";
+        };
+        direction = mkOption {
+          type = types.enum [
+            "in"
+            "out"
+          ];
+          default = "in";
+          description = "Traffic the rule matches.";
+        };
+      };
+  };
+
   backup = types.submodule {
     options = {
       storage = mkOption {
@@ -440,6 +490,31 @@ let
         default = [ ];
         description = "Proxmox tags.";
       };
+      firewall = mkOption {
+        type = types.nullOr (
+          types.submodule {
+            options = {
+              inputPolicy = mkOption {
+                type = policy;
+                default = "DROP";
+                description = "What happens to incoming traffic no rule matches.";
+              };
+              outputPolicy = mkOption {
+                type = policy;
+                default = "ACCEPT";
+                description = "What happens to outgoing traffic no rule matches.";
+              };
+              rules = mkOption {
+                type = types.listOf firewallRule;
+                default = [ ];
+                description = "Rules, first match wins.";
+              };
+            };
+          }
+        );
+        default = null;
+        description = "The guest's own firewall; it works only while the cluster firewall is on.";
+      };
       replicateTo = mkOption {
         type = types.listOf types.str;
         default = [ ];
@@ -492,6 +567,43 @@ in
       type = types.attrsOf node;
       default = { };
       description = "Cluster nodes by name.";
+    };
+    firewall = {
+      enable = mkOption {
+        type = types.nullOr types.bool;
+        default = null;
+        description = "The cluster firewall switch; null leaves it and the policies as they are.";
+      };
+      inputPolicy = mkOption {
+        type = policy;
+        default = "DROP";
+        description = "Cluster policy for incoming traffic to the nodes.";
+      };
+      outputPolicy = mkOption {
+        type = policy;
+        default = "ACCEPT";
+        description = "Cluster policy for outgoing traffic from the nodes.";
+      };
+      aliases = mkOption {
+        type = types.attrsOf types.str;
+        default = { };
+        description = "Names for an address or network.";
+      };
+      ipsets = mkOption {
+        type = types.attrsOf (types.listOf types.str);
+        default = { };
+        description = "Named lists of addresses and networks; a rule names one as +name.";
+      };
+      groups = mkOption {
+        type = types.attrsOf (types.listOf firewallRule);
+        default = { };
+        description = "Security groups: rules that guests take with a group rule.";
+      };
+      rules = mkOption {
+        type = types.listOf firewallRule;
+        default = [ ];
+        description = "Cluster rules (traffic to the nodes).";
+      };
     };
     backups = mkOption {
       type = types.attrsOf backup;
