@@ -592,10 +592,22 @@ let
         '';
       };
       image = mkOption {
-        type = types.str;
+        type = types.nullOr types.str;
+        default = null;
         description = ''
           The seed image, used only to create the guest: a NixOS proxmox-lxc tarball for a
-          container, a qcow2 disk image for a VM (see quarry.nixosModules.proxmox-vm).
+          container, a qcow2 disk image for a VM (see quarry.nixosModules.proxmox-vm). Needed
+          unless `adopt` is set.
+        '';
+      };
+      adopt = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          The guest exists already (made by hand or by another tool): quarry imports it and its
+          pool, firewall, HA and replication objects instead of creating them, with no seed
+          image. Each of these must exist as the data says. `quarry adopt` writes such data
+          from the live guest.
         '';
       };
       imageStorage = mkOption {

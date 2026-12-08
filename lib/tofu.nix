@@ -61,6 +61,10 @@ let
     name: g: "proxmox_virtual_environment_${if g.kind == "lxc" then "container" else "vm"}.${name}";
   haId = g: "${if g.kind == "lxc" then "ct" else "vm"}:${toString g.vmid}";
 
+  # Proxmox writes the keys only at creation and never shows them, so an adopted guest's keys are
+  # unknown and must not plan as a change.
+  createdOnly = g: lib.optional g.adopt "initialization[0].user_account";
+
   # Under HA, Proxmox moves the guest; the data's node is only where it was created.
   placement = g: lib.optional (g.ha != null) "node_name";
 
@@ -322,10 +326,6 @@ let
         volume = storageRef m.storage;
         size = "${toString m.sizeGiB}G";
       }) g.mounts;
-      operating_system = {
-        template_file_id = templateId name;
-        type = "nixos";
-      };
       network_interface = map (
         n:
         {
@@ -342,7 +342,14 @@ let
       // lib.optionalAttrs (g.sshKeys != [ ]) { user_account.keys = sshKeys g; };
       lifecycle = {
         prevent_destroy = preventDestroy name;
-        ignore_changes = [ "operating_system" ] ++ placement g;
+        ignore_changes = [ "operating_system" ] ++ placement g ++ createdOnly g;
+      };
+    }
+    # An adopted container keeps the template and OS type it was made with.
+    // lib.optionalAttrs (!g.adopt) {
+      operating_system = {
+        template_file_id = templateId name;
+        type = "nixos";
       };
     }
     // sdnDeps g;
@@ -375,12 +382,7 @@ let
       scsi_hardware = "virtio-scsi-single";
       serial_device = [ { device = "socket"; } ];
       disk = [
-        (
-          vmDisk 0 g.rootfs
-          // {
-            import_from = templateId name;
-          }
-        )
+        (vmDisk 0 g.rootfs // lib.optionalAttrs (!g.adopt) { import_from = templateId name; })
       ]
       ++ map (m: vmDisk m.slot m // { inherit (m) backup; }) (
         lib.sort (a: b: a.bus < b.bus || (a.bus == b.bus && a.slot < b.slot)) (vmMounts g)
@@ -411,7 +413,7 @@ let
       };
       lifecycle = {
         prevent_destroy = preventDestroy name;
-        ignore_changes = [ "disk[0].import_from" ] ++ placement g;
+        ignore_changes = [ "disk[0].import_from" ] ++ placement g ++ createdOnly g;
       };
     }
     # Proxmox boots scsi0 when nothing else is named.
@@ -419,6 +421,42 @@ let
     // sdnDeps g;
 
   withHa = lib.filterAttrs (_: g: g.ha != null) cfg.guests;
+
+  # An adopted guest and each object around it that the data names, in the provider's import IDs.
+  # Each must exist: OpenTofu refuses to import an object that is not there.
+  adoptImports =
+    name: g:
+    let
+      on = "${g.node}/${toString g.vmid}";
+      fwId = "${if g.kind == "lxc" then "container" else "vm"}/${on}";
+      to = type: id: {
+        to = "${type}.${name}";
+        inherit id;
+      };
+    in
+    [
+      {
+        to = guestResource name g;
+        id = on;
+      }
+    ]
+    ++ lib.optional (g.pool != null) (to "proxmox_pool_membership" "${g.pool}/vm/${toString g.vmid}")
+    ++ lib.optionals (g.firewall != null) (
+      [ (to "proxmox_virtual_environment_firewall_options" fwId) ]
+      ++ lib.optional (g.firewall.rules != [ ]) (to "proxmox_virtual_environment_firewall_rules" fwId)
+    )
+    ++ lib.optionals (g.ha != null) (
+      [ (to "proxmox_haresource" (haId g)) ]
+      ++ lib.optional (g.ha.nodes != { }) (to "proxmox_harule" "quarry-${name}")
+    )
+    ++ map (r: {
+      to = "proxmox_replication.${r.name}";
+      inherit (r.value) id;
+    }) (replications name g);
+
+  imports = lib.concatLists (
+    lib.mapAttrsToList adoptImports (lib.filterAttrs (_: g: g.adopt) cfg.guests)
+  );
   ofKind = kind: lib.filterAttrs (_: g: g.kind == kind) cfg.guests;
 
   created = lib.filterAttrs (_: st: !st.external) cfg.storage;
@@ -592,7 +630,7 @@ let
     proxmox_storage_zfspool = ofType "zfspool";
     proxmox_virtual_environment_file = lib.mapAttrs' (
       name: g: lib.nameValuePair (templateName name) (templateResource name g)
-    ) cfg.guests;
+    ) (lib.filterAttrs (_: g: !g.adopt) cfg.guests);
     proxmox_virtual_environment_container = lib.mapAttrs container (ofKind "lxc");
     proxmox_virtual_environment_vm = lib.mapAttrs vm (ofKind "vm");
     proxmox_replication = lib.listToAttrs (
@@ -613,3 +651,4 @@ in
 }
 # OpenTofu rejects an empty resource block, so it is left out when there is nothing to manage.
 // lib.optionalAttrs (resources != { }) { resource = resources; }
+// lib.optionalAttrs (imports != [ ]) { import = imports; }
