@@ -85,7 +85,8 @@ func newRoot(stdout, stderr io.Writer, code *int) *cobra.Command {
 		Long: `Build the config with nix build NIX-BUILD-ARGS..., plan it with OpenTofu, and save the plan.
 
 Exits 0 when there is nothing to change, 2 when a plan with changes is saved, and 1 when it refuses:
-a guest to destroy that is not in quarry.retired, or a guest to create whose VMID is in use.`,
+a guest to destroy that is not in quarry.retired, a guest to create whose VMID is in use, node
+networks and guests changed together, or moves that quarry move must make first.`,
 		Example: "  quarry plan .#proxmox",
 		// The arguments belong to nix build (--impure, --expr ...), so cobra must not parse them.
 		DisableFlagParsing: true,
@@ -118,6 +119,23 @@ a guest to destroy that is not in quarry.retired, or a guest to create whose VMI
 		},
 	}
 
-	root.AddCommand(planCmd, applyCmd)
+	moveCmd := &cobra.Command{
+		Use:   "move",
+		Short: "Make the moves the last plan found (container volumes, VM migrations onto other storage)",
+		Long: `Make, through the Proxmox API, the moves that quarry plan found and OpenTofu cannot make: a
+container volume on another storage (the container is stopped while it moves), and a VM moving to
+another node and other storage at once. Then run quarry plan again.`,
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return usageError{errors.New("move takes no arguments")}
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return work().Move(cmd.Context())
+		},
+	}
+
+	root.AddCommand(planCmd, applyCmd, moveCmd)
 	return root
 }

@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -95,7 +97,7 @@ type proxmox struct {
 func proxmoxFromEnv() (proxmox, error) {
 	endpoint, token := os.Getenv("PROXMOX_VE_ENDPOINT"), os.Getenv("PROXMOX_VE_API_TOKEN")
 	if endpoint == "" || token == "" {
-		return proxmox{}, errors.New("PROXMOX_VE_ENDPOINT and PROXMOX_VE_API_TOKEN are needed to check that new VMIDs are free")
+		return proxmox{}, errors.New("PROXMOX_VE_ENDPOINT and PROXMOX_VE_API_TOKEN are needed to call the Proxmox API")
 	}
 	transport, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
@@ -109,32 +111,44 @@ func proxmoxFromEnv() (proxmox, error) {
 	return proxmox{endpoint: endpoint, token: token, client: &http.Client{Transport: transport, Timeout: 30 * time.Second}}, nil
 }
 
-// usedVMIDs returns every VMID in the cluster: containers, VMs and templates on all nodes.
-func (p proxmox) usedVMIDs(ctx context.Context) (map[int]bool, error) {
-	url := strings.TrimSuffix(p.endpoint, "/") + "/api2/json/cluster/resources?type=vm"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// call sends one API request (a form for POST) and decodes the response's data into out.
+func (p proxmox) call(ctx context.Context, method, path string, form url.Values, out any) error {
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(p.endpoint, "/")+"/api2/json"+path, body)
 	if err != nil {
-		return nil, fmt.Errorf("list guests: %w", err)
+		return err
 	}
 	req.Header.Set("Authorization", "PVEAPIToken="+p.token)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("list guests: %w", err)
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("list guests: %s", resp.Status)
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("%s %s: %s %s", method, path, resp.Status, strings.TrimSpace(string(msg)))
 	}
-	var body struct {
-		Data []struct {
-			VMID int `json:"vmid"`
-		} `json:"data"`
+	return json.NewDecoder(resp.Body).Decode(&struct {
+		Data any `json:"data"`
+	}{out})
+}
+
+// usedVMIDs returns every VMID in the cluster: containers, VMs and templates on all nodes.
+func (p proxmox) usedVMIDs(ctx context.Context) (map[int]bool, error) {
+	var guests []struct {
+		VMID int `json:"vmid"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := p.call(ctx, http.MethodGet, "/cluster/resources?type=vm", nil, &guests); err != nil {
 		return nil, fmt.Errorf("list guests: %w", err)
 	}
-	used := make(map[int]bool, len(body.Data))
-	for _, g := range body.Data {
+	used := make(map[int]bool, len(guests))
+	for _, g := range guests {
 		used[g.VMID] = true
 	}
 	return used, nil
