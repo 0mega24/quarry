@@ -132,6 +132,59 @@ let
       ) rules
     );
 
+  # Roles every Proxmox VE 9 cluster has (GET /access/roles, special = 1).
+  builtinRoles = [
+    "Administrator"
+    "NoAccess"
+    "PVEAdmin"
+    "PVEAuditor"
+    "PVEDatastoreAdmin"
+    "PVEDatastoreUser"
+    "PVEMappingAdmin"
+    "PVEMappingUser"
+    "PVEPoolAdmin"
+    "PVEPoolUser"
+    "PVESDNAdmin"
+    "PVESDNUser"
+    "PVESysAdmin"
+    "PVETemplateUser"
+    "PVEUserAdmin"
+    "PVEVMAdmin"
+    "PVEVMUser"
+  ];
+
+  accessErrors =
+    let
+      a = cfg.access;
+    in
+    lib.concatLists (
+      lib.mapAttrsToList (
+        id: u:
+        lib.optional (builtins.match "[^@]+@[^@]+" id == null) "user ${id}: a user ID is name@realm"
+        ++ map (g: "user ${id}: group ${g} is not in quarry.access.groups") (
+          lib.filter (g: !a.groups ? ${g}) u.groups
+        )
+      ) a.users
+    )
+    ++ lib.concatMap (
+      acl:
+      lib.optional (
+        !lib.elem acl.role builtinRoles && !a.roles ? ${acl.role}
+      ) "acl on ${acl.path}: role ${acl.role} is not built in or in quarry.access.roles"
+      ++ lib.optional (
+        (acl.user == null) == (acl.group == null)
+      ) "acl on ${acl.path}: name a user or a group, not both"
+      ++ lib.optional (
+        acl.group != null && !a.groups ? ${acl.group}
+      ) "acl on ${acl.path}: group ${acl.group} is not in quarry.access.groups"
+    ) a.acls
+    ++ lib.concatMap (
+      g:
+      lib.optional (
+        g.pool != null && !a.pools ? ${g.pool}
+      ) "guest ${g.name}: pool ${g.pool} is not in quarry.access.pools"
+    ) guests;
+
   backupErrors =
     id: b:
     let
@@ -210,6 +263,7 @@ lib.concatMap (
 ++ lib.concatMap nicVnetErrors guests
 ++ lib.concatMap zoneErrors zones
 ++ lib.concatLists (lib.mapAttrsToList backupErrors cfg.backups)
+++ accessErrors
 ++ lib.concatMap (
   g: lib.optionals (g.firewall != null) (ruleErrors "guest ${g.name}" g.firewall.rules)
 ) guests

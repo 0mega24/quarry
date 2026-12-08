@@ -99,7 +99,7 @@ let
   nonNull = lib.filterAttrs (_: v: v != null);
 
   # OpenTofu resource names take letters, digits, - and _ only.
-  resourceName = lib.replaceStrings [ "." "/" ] [ "_" "_" ];
+  resourceName = lib.replaceStrings [ "." "/" "@" ] [ "_" "_" "_" ];
 
   # Node interfaces, one resource each, named node-interface. Each reloads its node's network.
   nodeIfaces =
@@ -220,6 +220,28 @@ let
     // (if g.kind == "lxc" then { container_id = g.vmid; } else { vm_id = g.vmid; });
 
   withFirewall = lib.filterAttrs (_: g: g.firewall != null) cfg.guests;
+
+  acc = cfg.access;
+  roleDeps = role: lib.optional (acc.roles ? ${role}) "proxmox_virtual_environment_role.${role}";
+  groupDeps = map (g: "proxmox_virtual_environment_group.${g}");
+  userResource = id: "proxmox_virtual_environment_user.${resourceName id}";
+
+  acl =
+    a:
+    let
+      who = if a.user != null then a.user else a.group;
+    in
+    lib.nameValuePair (resourceName "${who}-${a.role}-${a.path}") (
+      {
+        inherit (a) path propagate;
+        role_id = a.role;
+        depends_on =
+          roleDeps a.role
+          ++ groupDeps (lib.optional (a.group != null) a.group)
+          ++ lib.optional (a.user != null && acc.users ? ${a.user}) (userResource a.user);
+      }
+      // (if a.user != null then { user_id = a.user; } else { group_id = a.group; })
+    );
 
   backupJob =
     id: b:
@@ -411,6 +433,34 @@ let
           }
     );
     proxmox_backup_job = lib.mapAttrs backupJob cfg.backups;
+    proxmox_virtual_environment_role = lib.mapAttrs (id: privileges: {
+      role_id = id;
+      inherit privileges;
+    }) acc.roles;
+    proxmox_virtual_environment_group = lib.mapAttrs (
+      id: g: { group_id = id; } // nonNull { inherit (g) comment; }
+    ) acc.groups;
+    proxmox_virtual_environment_user = lib.mapAttrs' (
+      id: u:
+      lib.nameValuePair (resourceName id) (
+        {
+          user_id = id;
+          inherit (u) groups;
+          enabled = u.enable;
+          depends_on = groupDeps u.groups;
+        }
+        // nonNull { inherit (u) comment email; }
+      )
+    ) acc.users;
+    proxmox_acl = lib.listToAttrs (map acl acc.acls);
+    proxmox_virtual_environment_pool = lib.mapAttrs (
+      id: p: { pool_id = id; } // nonNull { inherit (p) comment; }
+    ) acc.pools;
+    proxmox_pool_membership = lib.mapAttrs (name: g: {
+      pool_id = "\${proxmox_virtual_environment_pool.${g.pool}.id}";
+      vm_id = g.vmid;
+      depends_on = [ (guestResource name g) ];
+    }) (lib.filterAttrs (_: g: g.pool != null) cfg.guests);
     proxmox_virtual_environment_cluster_firewall = lib.optionalAttrs (cfg.firewall.enable != null) {
       quarry = {
         enabled = cfg.firewall.enable;

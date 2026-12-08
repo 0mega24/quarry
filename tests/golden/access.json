@@ -1,0 +1,139 @@
+{
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_acl": {
+      "alice_pve-PVEAuditor-_": {
+        "depends_on": [
+          "proxmox_virtual_environment_user.alice_pve"
+        ],
+        "path": "/",
+        "propagate": false,
+        "role_id": "PVEAuditor",
+        "user_id": "alice@pve"
+      },
+      "ops-VMWatcher-_pool_web": {
+        "depends_on": [
+          "proxmox_virtual_environment_role.VMWatcher",
+          "proxmox_virtual_environment_group.ops"
+        ],
+        "group_id": "ops",
+        "path": "/pool/web",
+        "propagate": true,
+        "role_id": "VMWatcher"
+      }
+    },
+    "proxmox_pool_membership": {
+      "a": {
+        "depends_on": [
+          "proxmox_virtual_environment_container.a"
+        ],
+        "pool_id": "${proxmox_virtual_environment_pool.web.id}",
+        "vm_id": 201
+      }
+    },
+    "proxmox_virtual_environment_container": {
+      "a": {
+        "cpu": {
+          "cores": 1
+        },
+        "disk": {
+          "datastore_id": "local",
+          "size": 8
+        },
+        "features": {
+          "nesting": true
+        },
+        "initialization": {
+          "hostname": "a",
+          "ip_config": []
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "operating_system"
+          ],
+          "prevent_destroy": true
+        },
+        "memory": {
+          "dedicated": 512,
+          "swap": 0
+        },
+        "migrate": true,
+        "mount_point": [],
+        "network_interface": [],
+        "node_name": "pve-1",
+        "operating_system": {
+          "template_file_id": "${proxmox_virtual_environment_file.tmpl-a.id}",
+          "type": "nixos"
+        },
+        "start_on_boot": true,
+        "started": true,
+        "tags": [],
+        "unprivileged": true,
+        "vm_id": 201
+      }
+    },
+    "proxmox_virtual_environment_file": {
+      "tmpl-a": {
+        "content_type": "vztmpl",
+        "datastore_id": "local",
+        "lifecycle": {
+          "ignore_changes": [
+            "source_file"
+          ]
+        },
+        "node_name": "pve-1",
+        "source_file": {
+          "file_name": "quarry-a-seed",
+          "path": "/nix/store/00000000000000000000000000000000-image/seed"
+        }
+      }
+    },
+    "proxmox_virtual_environment_group": {
+      "ops": {
+        "comment": "operators",
+        "group_id": "ops"
+      }
+    },
+    "proxmox_virtual_environment_pool": {
+      "web": {
+        "comment": "web guests",
+        "pool_id": "web"
+      }
+    },
+    "proxmox_virtual_environment_role": {
+      "VMWatcher": {
+        "privileges": [
+          "VM.Audit",
+          "VM.Console"
+        ],
+        "role_id": "VMWatcher"
+      }
+    },
+    "proxmox_virtual_environment_user": {
+      "alice_pve": {
+        "depends_on": [
+          "proxmox_virtual_environment_group.ops"
+        ],
+        "email": "alice@example.org",
+        "enabled": true,
+        "groups": [
+          "ops"
+        ],
+        "user_id": "alice@pve"
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}
