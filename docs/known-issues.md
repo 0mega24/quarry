@@ -24,6 +24,17 @@
 - `pct move-volume` (API `move_volume`) works on a stopped container; the provider has no such call, so quarry move makes it.
 - After quarry move migrates a VM, the next plan re-uploads its seed file on the new node (as on any node change).
 
+## bpg 0.123 imports a guest with its defaults left out
+On import, bpg leaves a block out of the state when all its values are bpg's defaults (container
+console, cpu, memory; VM agent, cpu, memory), and does not read `migrate`, the timeouts or the
+container `vm_id`. The first import plan therefore shows "N to change" for an unchanged guest, and
+the apply writes the defaults out (container `console`, `tty`, `cmode`; VM `sockets`, `numa`, the
+agent text). quarry's import guard accepts exactly these values (`importDefaults` in
+internal/plan/guard.go) and refuses any other change. bpg reads an unset VM `cpu` as qemu64 and an
+unset `balloon` as 0, but Proxmox runs kvm64 and balloons; quarry adopt lists both as unmatched,
+because the guard cannot see them. A container with cores 1 and one with no cores set look the same
+to the guard; quarry adopt lists an unset cores.
+
 ## Node settings stay when removed from the data
 Destroying `proxmox_virtual_environment_dns`, `_time`, `_hosts` or `proxmox_apt_*` only drops it
 from the state; the node keeps the last values. Put the values you want back first, then remove

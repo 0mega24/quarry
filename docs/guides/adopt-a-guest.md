@@ -1,0 +1,88 @@
+# Adopt a guest
+
+quarry can take over a guest that exists already: made by hand, by nixmox or by another tool.
+Adoption does not touch the guest. After it, the guest is a quarry guest like any other.
+
+## 1. Write the data from the live guest
+
+```sh
+quarry adopt pve-1/241 > hosts/web-01/proxmox.nix
+quarry adopt pve-1/241 web-01 > hosts/web-01/proxmox.nix   # another name than the host name
+```
+
+`quarry adopt NODE/VMID [NAME]` reads the guest through the Proxmox API. It only reads. It prints
+the guest's data as a Nix module with `adopt = true`: cores, memory, disks, NICs, tags, pool,
+firewall, HA and replication. Because the data comes from the live guest, the data and the guest
+agree.
+
+The module sets only `quarry.guests.<name>`. Your data must also have the node, the storage and
+(if the guest has one) the pool, as for any guest. The checks tell you what is missing.
+
+## 2. Read the unmatched keys
+
+Some live settings have no quarry option, for example a description, a VLAN tag on a NIC, or a
+VM with no CPU type set. `quarry adopt` lists them in a comment at the top of the file and exits
+3:
+
+```nix
+# quarry adopt pve-1/242: the live guest as quarry data.
+# Unmatched: live keys quarry cannot express. The import plan changes or refuses them;
+# change the guest (or accept the change) before adoption.
+#   balloon: unset (Proxmox balloons the memory); quarry sets balloon=0
+#   cpu: unset (Proxmox runs kvm64); quarry sets qemu64
+```
+
+For each line, do one of these:
+
+- Change the guest so that quarry can express it, then run `quarry adopt` again. For the example:
+  `qm set 242 --cpu kvm64 --balloon 0` (a running VM gets the CPU type at its next start).
+- Accept that quarry changes it. The import plan then refuses the change (step 3): adopt first
+  with the guest as it is, then make the change in a later plan.
+
+Exit 0 means that the file has no unmatched keys.
+
+## 3. Plan and apply
+
+```sh
+quarry plan .#proxmox
+quarry apply
+```
+
+quarry writes an OpenTofu `import` block for the guest (`<node>/<vmid>`) and for each object
+around it that the data names: the pool membership, the firewall options and rules, the HA
+resource and rule, and the replication jobs. No seed image is uploaded. Each of these objects must
+exist as the data says, or OpenTofu stops the import.
+
+Before OpenTofu plans, quarry checks each guest it imports for the first time: the VMID must be in
+use, on the node and of the kind the data says.
+
+The plan must import and change nothing. A plan that imports an object and also changes it is
+refused, with the attributes that differ. Fix the data, or the guest, and plan again. The
+"to change" count of the first import plan is not zero: bpg/proxmox 0.123 leaves settings at its
+defaults out of an imported guest, and writes them out at the apply. quarry checks that these are
+only the provider's defaults (see the known issues).
+
+The second plan after the apply shows no changes.
+
+## 4. Keep adopt = true
+
+Leave `adopt = true` in the data. Once the guest is in the state, its import blocks do nothing.
+Without it, quarry treats the guest as one it creates, and refuses it without a seed `image`.
+
+## The guest is in a pool
+
+The pool must be a quarry pool (`quarry.access.pools`) that quarry made already. If the guest is
+not in the pool yet, the import of the membership fails. Add the guest to the pool first, as root
+on a node:
+
+```sh
+pvesh set /pools/<pool> --vms <vmid>
+```
+
+A pool that quarry did not make cannot be adopted yet: quarry would try to create it.
+
+## Changes after adoption
+
+Change the data and plan as for any guest, for example `memoryMiB = 1024;`. The plan shows one
+in-place update. Moves, migrations, retirement and the other guards work as for a guest that
+quarry created.
