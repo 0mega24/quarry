@@ -66,6 +66,24 @@ func createsGuest(changes []resourceChange) bool {
 	})
 }
 
+// mixesNodeNetworkAndGuests reports a plan that changes node interfaces and guests together. A node
+// network reload can cut the node off while guests are created or moved on it, so the network change
+// goes alone first.
+func mixesNodeNetworkAndGuests(changes []resourceChange) bool {
+	changed := func(c resourceChange) bool {
+		return !slices.Equal(c.Change.Actions, []string{"no-op"}) && !slices.Equal(c.Change.Actions, []string{"read"})
+	}
+	var network, guests bool
+	for _, c := range changes {
+		if !changed(c) {
+			continue
+		}
+		network = network || strings.HasPrefix(c.Type, "proxmox_network_")
+		guests = guests || isGuest(c)
+	}
+	return network && guests
+}
+
 // proxmox is the small part of the Proxmox API that quarry calls itself; OpenTofu does the rest.
 type proxmox struct {
 	endpoint string

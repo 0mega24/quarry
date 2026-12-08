@@ -12,6 +12,176 @@ let
       description = ''"dhcp" or an IPv4 address with a prefix'';
     };
 
+  # Settings every node interface has; null leaves them unset.
+  ifaceOptions = {
+    address = mkOption {
+      type = types.nullOr ipType;
+      default = null;
+      description = "IPv4 address with a prefix.";
+    };
+    gateway = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = "Default gateway.";
+    };
+    mtu = mkOption {
+      type = types.nullOr types.ints.positive;
+      default = null;
+      description = "MTU.";
+    };
+  };
+
+  # Interfaces quarry creates on a node. Interfaces it does not name (vmbr0, the NICs) stay as they are.
+  nodeNetwork = types.submodule {
+    options = {
+      bridges = mkOption {
+        type = types.attrsOf (
+          types.submodule {
+            options = ifaceOptions // {
+              ports = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                description = "Interfaces in the bridge.";
+              };
+              vlanAware = mkOption {
+                type = types.bool;
+                default = false;
+                description = "Pass VLAN tags through the bridge.";
+              };
+            };
+          }
+        );
+        default = { };
+        description = "Linux bridges by name.";
+      };
+      bonds = mkOption {
+        type = types.attrsOf (
+          types.submodule {
+            options = ifaceOptions // {
+              slaves = mkOption {
+                type = types.listOf types.str;
+                description = "Member interfaces.";
+              };
+              mode = mkOption {
+                type = types.enum [
+                  "balance-rr"
+                  "active-backup"
+                  "balance-xor"
+                  "broadcast"
+                  "802.3ad"
+                  "balance-tlb"
+                  "balance-alb"
+                ];
+                default = "active-backup";
+                description = "Bonding mode.";
+              };
+            };
+          }
+        );
+        default = { };
+        description = "Linux bonds by name.";
+      };
+      vlans = mkOption {
+        type = types.attrsOf (
+          types.submodule {
+            options = ifaceOptions // {
+              interface = mkOption {
+                type = types.str;
+                description = "The interface that carries the VLAN.";
+              };
+              tag = mkOption {
+                type = types.ints.between 1 4094;
+                description = "VLAN ID.";
+              };
+            };
+          }
+        );
+        default = { };
+        description = "Linux VLAN interfaces by name.";
+      };
+    };
+  };
+
+  node = types.submodule {
+    options.network = mkOption {
+      type = nodeNetwork;
+      default = { };
+      description = "Node interfaces quarry manages.";
+    };
+  };
+
+  sdnZone = types.submodule {
+    options = {
+      type = mkOption {
+        type = types.enum [
+          "simple"
+          "vlan"
+          "vxlan"
+        ];
+        description = "simple: on one node; vlan: tags on a bridge each node has; vxlan: a tunnel between peers.";
+      };
+      bridge = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "The bridge on each node that carries the tags (vlan).";
+      };
+      peers = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Node addresses that make the tunnel (vxlan).";
+      };
+      mtu = mkOption {
+        type = types.nullOr types.ints.positive;
+        default = null;
+        description = "MTU of the zone's vnets (vxlan: 50 less than the underlay).";
+      };
+      nodes = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Nodes that have the zone; empty means every node.";
+      };
+    };
+  };
+
+  sdnVnet = types.submodule {
+    options = {
+      zone = mkOption {
+        type = types.str;
+        description = "The zone the vnet is in.";
+      };
+      tag = mkOption {
+        type = types.nullOr types.ints.positive;
+        default = null;
+        description = "VLAN ID (vlan zone) or VNI (vxlan zone).";
+      };
+      vlanAware = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Let guests tag their own traffic.";
+      };
+      subnets = mkOption {
+        type = types.attrsOf (
+          types.submodule {
+            options = {
+              gateway = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "Gateway address in the subnet.";
+              };
+              snat = mkOption {
+                type = types.bool;
+                default = false;
+                description = "Masquerade traffic out of the subnet.";
+              };
+            };
+          }
+        );
+        default = { };
+        description = "Subnets by CIDR.";
+      };
+    };
+  };
+
   nic = types.submodule {
     options = {
       name = mkOption {
@@ -268,9 +438,21 @@ in
 {
   options.quarry = {
     nodes = mkOption {
-      type = types.attrsOf (types.submodule { });
+      type = types.attrsOf node;
       default = { };
-      description = "Cluster nodes by name. Node settings come in M3.";
+      description = "Cluster nodes by name.";
+    };
+    sdn = {
+      zones = mkOption {
+        type = types.attrsOf sdnZone;
+        default = { };
+        description = "SDN zones by ID (at most 8 characters).";
+      };
+      vnets = mkOption {
+        type = types.attrsOf sdnVnet;
+        default = { };
+        description = "SDN vnets by ID (at most 8 characters). A guest NIC names one as its bridge.";
+      };
     };
     storage = mkOption {
       type = types.attrsOf storage;

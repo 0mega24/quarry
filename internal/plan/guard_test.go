@@ -62,6 +62,28 @@ func TestTakenVMIDs(t *testing.T) {
 	}
 }
 
+func TestMixesNodeNetworkAndGuests(t *testing.T) {
+	const bridge = "proxmox_network_linux_bridge"
+	tests := []struct {
+		name    string
+		changes []resourceChange
+		want    bool
+	}{
+		{"guests only", []resourceChange{change(ct, "a", 1, "create")}, false},
+		{"network only", []resourceChange{change(bridge, "pve-1-vmbr2", 0, "create")}, false},
+		{"both change", []resourceChange{change(bridge, "pve-1-vmbr2", 0, "update"), change(vm, "a", 1, "create")}, true},
+		{"unchanged guest", []resourceChange{change(bridge, "pve-1-vmbr2", 0, "create"), change(ct, "a", 1, "no-op")}, false},
+		{"sdn with guests is fine", []resourceChange{change("proxmox_sdn_vnet", "apps", 0, "create"), change(ct, "a", 1, "create")}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := mixesNodeNetworkAndGuests(tt.changes); got != tt.want {
+				t.Errorf("mixesNodeNetworkAndGuests() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestUsedVMIDs(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api2/json/cluster/resources" || r.URL.Query().Get("type") != "vm" {

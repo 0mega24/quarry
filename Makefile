@@ -58,6 +58,7 @@ test: ## Go tests, fixture tests, golden files, tofu validate (no cluster)
 e2e: ## End to end on the testbed (dev-02 only: needs 10.77.0.31:8006 and the testbed token)
 	tests/e2e/lxc.sh
 	tests/e2e/vm.sh
+	tests/e2e/net.sh
 
 .PHONY: e2e-ha
 e2e-ha: ## HA end to end: run on the laptop (powers a testbed node off and on through vector)

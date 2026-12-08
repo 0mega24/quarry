@@ -106,6 +106,51 @@ let
         lib.filter (n: !cfg.nodes ? ${n}) (lib.attrNames g.ha.nodes)
       )
     );
+
+  zones = lib.mapAttrsToList (id: z: z // { inherit id; }) cfg.sdn.zones;
+  vnets = lib.mapAttrsToList (id: v: v // { inherit id; }) cfg.sdn.vnets;
+
+  # Proxmox refuses longer SDN IDs, and only after the plan.
+  idLength =
+    kind: id:
+    lib.optional (lib.stringLength id > 8) "sdn ${kind} ${id}: an ID has at most 8 characters";
+
+  zoneErrors =
+    z:
+    idLength "zone" z.id
+    ++ map (n: "sdn zone ${z.id}: node ${n} is not in quarry.nodes") (
+      lib.filter (n: !cfg.nodes ? ${n}) z.nodes
+    )
+    ++ lib.optional (z.type == "vlan" && z.bridge == null) "sdn zone ${z.id}: type vlan needs bridge"
+    ++ lib.optional (z.type == "vxlan" && z.peers == [ ]) "sdn zone ${z.id}: type vxlan needs peers";
+
+  vnetErrors =
+    v:
+    let
+      z = cfg.sdn.zones.${v.zone} or null;
+    in
+    idLength "vnet" v.id
+    ++ (
+      if z == null then
+        [ "sdn vnet ${v.id}: zone ${v.zone} is not in quarry.sdn.zones" ]
+      else
+        lib.optional (
+          z.type != "simple" && v.tag == null
+        ) "sdn vnet ${v.id}: zone ${v.zone} (${z.type}) needs a tag"
+    );
+
+  # A NIC whose bridge is a vnet needs the vnet's zone on the guest's node.
+  nicVnetErrors =
+    g:
+    lib.concatMap (
+      n:
+      let
+        z = cfg.sdn.zones.${cfg.sdn.vnets.${n.bridge}.zone} or null;
+      in
+      lib.optional (
+        cfg.sdn.vnets ? ${n.bridge} && z != null && z.nodes != [ ] && !lib.elem g.node z.nodes
+      ) "guest ${g.name}: vnet ${n.bridge} is not on node ${g.node}"
+    ) g.nics;
 in
 lib.concatMap (
   g: lib.optional (!cfg.nodes ? ${g.node}) "guest ${g.name}: node ${g.node} is not in quarry.nodes"
@@ -119,6 +164,9 @@ lib.concatMap (
 ++ lib.concatMap (g: lib.unique (lib.concatMap (storageErrors g) (storageNeeds g))) guests
 ++ lib.concatMap replicationErrors guests
 ++ lib.concatMap haErrors guests
+++ lib.concatMap nicVnetErrors guests
+++ lib.concatMap zoneErrors zones
+++ lib.concatMap vnetErrors vnets
 ++ lib.concatMap (
   st:
   map (n: "storage ${st.id}: node ${n} is not in quarry.nodes") (

@@ -108,8 +108,8 @@ func (w Work) tofuPlan(ctx context.Context) (bool, error) {
 	return false, err
 }
 
-// guard refuses a saved plan that deletes a guest not in quarry.retired, or creates a guest whose
-// VMID is in use.
+// guard refuses a saved plan that deletes a guest not in quarry.retired, changes node networks and
+// guests together, or creates a guest whose VMID is in use.
 func (w Work) guard(ctx context.Context, config []byte) error {
 	shown, err := w.output(ctx, "tofu", "-chdir="+w.Dir, "show", "-json", planFile)
 	if err != nil {
@@ -132,6 +132,9 @@ func (w Work) guard(ctx context.Context, config []byte) error {
 
 	if names := refusedDeletes(saved.ResourceChanges, cfg.Locals.Retired); len(names) > 0 {
 		return fmt.Errorf("refusing to destroy guests not in quarry.retired: %s", strings.Join(names, " "))
+	}
+	if mixesNodeNetworkAndGuests(saved.ResourceChanges) {
+		return errors.New("refusing a plan that changes node networks and guests together; apply the node network change alone first")
 	}
 	if !createsGuest(saved.ResourceChanges) {
 		return nil
