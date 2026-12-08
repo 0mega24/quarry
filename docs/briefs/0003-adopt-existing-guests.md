@@ -57,3 +57,14 @@ pattern), `docs/known-issues.md` (line on bpg adopting a VMID), `docs/design.md`
 ## Done when
 `make check` passes on dev-02, and `tests/e2e/adopt.sh` passes on the testbed. Report: what
 changed, red/green results, the e2e output tail, open points, to `~/reports/build-adopt.md`.
+
+## Amendment
+Adoption is driven by the live config, not by hand-written data. Add a command
+`quarry adopt NODE/VMID [NAME]` (read-only API calls) that reads the live guest (lxc or qemu
+config, network, disks, storage, pool, HA, options) and prints the guest's data in quarry's schema
+as a Nix file with `adopt = true`, so that the data matches the live guest by construction.
+Everything quarry cannot express goes into a comment block at the top of that file that lists the
+unmatched keys, and the command exits 3 when there are any. The import plan of a generated file
+must show zero changes: make that the core e2e assertion in `tests/e2e/adopt.sh` (generate with
+`quarry adopt`, then plan: no change; then apply; plan again: "No changes"). The rest of the brief
+(import blocks, no seed, guards, refusal of import plus update) stays.
