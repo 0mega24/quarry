@@ -18,12 +18,14 @@ import (
 	"github.com/0mega24/quarry/internal/plan"
 )
 
-// Exit codes. plan uses 0 and 2 like `tofu plan -detailed-exitcode`.
+// Exit codes. plan uses 0 and 2 like `tofu plan -detailed-exitcode`; adopt uses 3 when the live
+// guest has keys the data cannot express.
 const (
-	exitOK      = 0
-	exitFailed  = 1
-	exitChanges = 2
-	exitUsage   = 64
+	exitOK        = 0
+	exitFailed    = 1
+	exitChanges   = 2
+	exitUnmatched = 3
+	exitUsage     = 64
 )
 
 // usageError marks a wrong command line, which exits with exitUsage.
@@ -137,6 +139,36 @@ another node and other storage at once. Then run quarry plan again.`,
 		},
 	}
 
-	root.AddCommand(planCmd, applyCmd, moveCmd)
+	adoptCmd := &cobra.Command{
+		Use:   "adopt NODE/VMID [NAME]",
+		Short: "Print the data of a live guest, with adopt = true, as a Nix file",
+		Long: `Read the guest NODE/VMID through the Proxmox API (read only) and print its data in quarry's
+schema as a Nix file with adopt = true: config, disks, network, pool, firewall, HA and replication.
+NAME is the guest's name in the data; without it, the guest's host name.
+
+Live keys that quarry cannot express are listed in a comment at the top of the file, and the
+command then exits 3. The import plan of the file, without such keys, changes nothing.`,
+		Example: "  quarry adopt pve-1/241 > hosts/web-01/proxmox.nix",
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) < 1 || len(args) > 2 {
+				return usageError{errors.New("adopt takes NODE/VMID and an optional NAME")}
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := ""
+			if len(args) == 2 {
+				name = args[1]
+			}
+			unmatched, err := plan.Adopt(cmd.Context(), args[0], name, stdout)
+			if err == nil && len(unmatched) > 0 {
+				fmt.Fprintf(stderr, "quarry: %d live key(s) that quarry cannot express; see the comment at the top\n", len(unmatched))
+				*code = exitUnmatched
+			}
+			return err
+		},
+	}
+
+	root.AddCommand(planCmd, applyCmd, moveCmd, adoptCmd)
 	return root
 }

@@ -104,7 +104,7 @@ func TestUsedVMIDs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("usedVMIDs() error = %v", err)
 	}
-	if got[201] != (liveGuest{"pve-1", "lxc"}) || got[9101] != (liveGuest{"pve-2", "qemu"}) || len(got) != 2 {
+	if got[201] != (liveGuest{Node: "pve-1", Type: "lxc"}) || got[9101] != (liveGuest{Node: "pve-2", Type: "qemu"}) || len(got) != 2 {
 		t.Errorf("usedVMIDs() = %v, want 201 on pve-1 and 9101 on pve-2", got)
 	}
 
