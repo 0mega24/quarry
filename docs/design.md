@@ -43,8 +43,12 @@ OpenTofu.
   guest needs (lxc: `rootdir`, `vztmpl`; vm: `images`, `import`). quarry creates the storages that
   are not `external` (dir, NFS, ZFS pool) before the guests that use them.
 - A new `node` migrates the guest (a running container restarts). A new disk storage moves that
-  VM disk. A new storage for a container would replace it, so quarry plan refuses it: move the
-  volume with `pct move-volume`, then change the data.
+  VM disk. Two moves the provider cannot make go through `quarry move`: a container volume on a
+  new storage (the provider would replace the container), and a VM on a new node and new storage
+  at once (the provider migrates without a target storage). quarry plan reads the refreshed state,
+  saves the moves in moves.json with the config's sha256 and stops; quarry move makes them through
+  the API (a running container is stopped while its volume moves); then plan again. A target
+  storage must exist first, and one storage cannot go to two places in one migration.
 - `replicateTo` makes one ZFS replication job per target node. Every disk of the guest must be on a
   `zfspool` storage that the target has.
 - `ha` puts the guest under the HA manager, with a node-affinity rule when `ha.nodes` is set.
