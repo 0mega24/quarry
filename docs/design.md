@@ -42,6 +42,10 @@ OpenTofu.
   than one mount names each mount's slot, so a new mount never takes the number of another.
   `quarry plan` refuses a plan that detaches a disk from an existing VM (a removed mount, or a
   changed slot): the data on it would go.
+- A VM can run any qcow2 cloud image with cloud-init, not only NixOS: the image is still a path,
+  so a pinned `pkgs.fetchurl` defines it in Nix. `cloudInitUser` gets `sshKeys`; `guestAgent =
+  false` for an image without qemu-guest-agent (the provider waits for the agent otherwise).
+  `cpuType` sets the QEMU CPU type (`host` for nested KVM); null keeps the Proxmox default.
 - Every storage a guest names is in `quarry.storage`, on the guest's node, with the content the
   guest needs (lxc: `rootdir`, `vztmpl`; vm: `images`, `import`). quarry creates the storages that
   are not `external` (dir, NFS, ZFS pool) before the guests that use them.

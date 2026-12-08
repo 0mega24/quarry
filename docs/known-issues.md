@@ -28,3 +28,8 @@
 Destroying `proxmox_virtual_environment_dns`, `_time`, `_hosts` or `proxmox_apt_*` only drops it
 from the state; the node keeps the last values. Put the values you want back first, then remove
 them. On the testbed, cloud-init writes /etc/hosts again at boot (`manage_etc_hosts`).
+
+## A dropped upload connection leaves a seed file without state
+The node can finish an upload while the client connection drops (seen as `upload: EOF` during a
+pveproxy reload). The file then exists on the node but not in the state, and the next apply fails
+on it. tests/e2e/foreign.sh removes its own seed files first; outside tests, delete the file by hand.
