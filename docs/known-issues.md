@@ -14,3 +14,6 @@
 - bpg 0.123 cannot move a container volume: a new rootfs or mount storage forces a replace.
 - On a node change the seed file follows the guest (upload again on the new node); the guest is migrated, not replaced.
 - After a migration, the cluster resource list shows the old node for a few seconds.
+- quarry plan fails while a node that holds a guest's seed file is down (OpenTofu refreshes every resource). Plan after the node returns.
+- The HA e2e powers quarry-pve-2 through vector, which only the laptop reaches as root: `make e2e-ha` runs on the laptop and drives dev-02.
+- A failed replication run can leave replica volumes on the target; a new job then fails with "No common base snapshot". tests/e2e/ha.sh removes them first.

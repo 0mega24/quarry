@@ -73,6 +73,39 @@ let
       ++ lib.optional (
         !lib.elem need.content st.content
       ) "guest ${g.name}: storage ${need.id} does not allow ${need.content}";
+
+  # Proxmox replicates only ZFS volumes, so every disk of the guest must be on a ZFS pool that the
+  # target node also has.
+  replicationErrors =
+    g:
+    let
+      disks = lib.unique ([ g.rootfs.storage ] ++ lib.mapAttrsToList (_: m: m.storage) g.mounts);
+      declared = lib.filter (id: cfg.storage ? ${id}) disks;
+      target =
+        t:
+        if !cfg.nodes ? ${t} then
+          [ "guest ${g.name}: replicate target ${t} is not in quarry.nodes" ]
+        else if t == g.node then
+          [ "guest ${g.name}: replicate target ${t} is its own node" ]
+        else
+          map (id: "guest ${g.name}: storage ${id} is not on replicate target ${t}") (
+            lib.filter (id: cfg.storage.${id}.nodes != [ ] && !lib.elem t cfg.storage.${id}.nodes) declared
+          );
+    in
+    lib.optionals (g.replicateTo != [ ]) (
+      map (id: "guest ${g.name}: replication needs zfspool storage, ${id} is ${cfg.storage.${id}.type}") (
+        lib.filter (id: cfg.storage.${id}.type != "zfspool") declared
+      )
+      ++ lib.concatMap target g.replicateTo
+    );
+
+  haErrors =
+    g:
+    lib.optionals (g.ha != null) (
+      map (n: "guest ${g.name}: ha node ${n} is not in quarry.nodes") (
+        lib.filter (n: !cfg.nodes ? ${n}) (lib.attrNames g.ha.nodes)
+      )
+    );
 in
 lib.concatMap (
   g: lib.optional (!cfg.nodes ? ${g.node}) "guest ${g.name}: node ${g.node} is not in quarry.nodes"
@@ -84,6 +117,8 @@ lib.concatMap (
   )
 ) guests
 ++ lib.concatMap (g: lib.unique (lib.concatMap (storageErrors g) (storageNeeds g))) guests
+++ lib.concatMap replicationErrors guests
+++ lib.concatMap haErrors guests
 ++ lib.concatMap (
   st:
   map (n: "storage ${st.id}: node ${n} is not in quarry.nodes") (

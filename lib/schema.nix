@@ -219,6 +219,49 @@ let
         default = [ ];
         description = "Proxmox tags.";
       };
+      replicateTo = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Nodes that get a ZFS copy of every disk of the guest, one replication job each.";
+      };
+      replicationSchedule = mkOption {
+        type = types.str;
+        default = "*/15";
+        description = "When the replication jobs run (Proxmox calendar event).";
+      };
+      ha = mkOption {
+        type = types.nullOr (
+          types.submodule {
+            options = {
+              state = mkOption {
+                type = types.enum [
+                  "started"
+                  "stopped"
+                  "disabled"
+                  "ignored"
+                ];
+                default = "started";
+                description = "The state the HA manager keeps the guest in.";
+              };
+              nodes = mkOption {
+                type = types.attrsOf types.int;
+                default = { };
+                description = "Nodes the guest prefers, with a priority each (higher first). Empty: any node.";
+              };
+              strict = mkOption {
+                type = types.bool;
+                default = false;
+                description = "Run the guest only on the nodes in `nodes`.";
+              };
+            };
+          }
+        );
+        default = null;
+        description = ''
+          Put the guest under the HA manager. Proxmox then owns where it runs: `node` is only where
+          it is created, and `ha.nodes` says where it should run.
+        '';
+      };
     };
   };
 in

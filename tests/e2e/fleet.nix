@@ -1,15 +1,24 @@
-# The end-to-end data: the testbed nodes and one guest of a kind, in the states the test walks through.
+# The end-to-end data: the testbed nodes and one guest of a test, in the states the test walks through.
 {
   image,
   kind ? "lxc",
+  # The test: lxc, vm or ha (a container on ZFS, replicated, under HA).
+  test ? kind,
   guest ? true,
-  node ? "quarry-pve-1",
-  dataStorage ? "e2e-${kind}",
+  node ? if test == "ha" then "quarry-pve-2" else "quarry-pve-1",
+  dataStorage ? "e2e-${test}",
   retired ? [ ],
 }:
 let
-  # Each kind has its own VMID, MAC and address, so the two tests never touch each other's guest.
-  n = if kind == "lxc" then 1 else 2;
+  # Each test has its own VMID, MAC and address, so the tests never touch each other's guest.
+  n =
+    {
+      lxc = 1;
+      vm = 2;
+      ha = 3;
+    }
+    .${test};
+  ha = test == "ha";
 in
 {
   quarry = {
@@ -36,7 +45,7 @@ in
     // (
       if guest then
         {
-          "e2e-${kind}" = {
+          "e2e-${test}" = {
             type = "zfspool";
             pool = "tank";
             content = [
@@ -53,13 +62,14 @@ in
         { }
       else
         {
-          "e2e-${kind}-01" = {
+          "e2e-${test}-01" = {
             inherit kind;
             inherit node;
             vmid = 200 + n;
             memoryMiB = 1024;
             rootfs = {
-              storage = "local";
+              # Replication needs every disk on ZFS.
+              storage = if ha then "e2e-ha" else "local";
               sizeGiB = 8;
             };
             mounts."/srv/data" = {
@@ -80,7 +90,20 @@ in
               "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILJRdg2JawbTzonKgqkZbWJ1/x/f7q99e0zeezABed7X quarry-e2e\n"
             ];
             tags = [ "quarry-e2e" ];
-          };
+          }
+          // (
+            if ha then
+              {
+                replicateTo = [ "quarry-pve-3" ];
+                replicationSchedule = "*/1";
+                ha.nodes = {
+                  quarry-pve-2 = 2;
+                  quarry-pve-3 = 1;
+                };
+              }
+            else
+              { }
+          );
         };
   };
 }

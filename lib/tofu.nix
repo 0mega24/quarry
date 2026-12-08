@@ -57,6 +57,42 @@ let
   # would show as a change in every plan.
   sshKeys = g: map lib.trim g.sshKeys;
 
+  guestResource =
+    name: g: "proxmox_virtual_environment_${if g.kind == "lxc" then "container" else "vm"}.${name}";
+  haId = g: "${if g.kind == "lxc" then "ct" else "vm"}:${toString g.vmid}";
+
+  # Under HA, Proxmox moves the guest; the data's node is only where it was created.
+  placement = g: lib.optional (g.ha != null) "node_name";
+
+  # One job per target node, numbered in list order (Proxmox job IDs are VMID-number).
+  replications =
+    name: g:
+    lib.imap0 (
+      i: target:
+      lib.nameValuePair "${name}-${target}" {
+        id = "${toString g.vmid}-${toString i}";
+        inherit target;
+        type = "local";
+        schedule = g.replicationSchedule;
+        depends_on = [ (guestResource name g) ];
+        # An HA failover to the target turns the job around; Proxmox owns the direction then.
+        lifecycle.ignore_changes = lib.optional (g.ha != null) "target";
+      }
+    ) g.replicateTo;
+
+  haResource = name: g: {
+    resource_id = haId g;
+    inherit (g.ha) state;
+    depends_on = [ (guestResource name g) ];
+  };
+
+  haRule = name: g: {
+    rule = "quarry-${name}";
+    type = "node-affinity";
+    resources = [ "\${proxmox_haresource.${name}.resource_id}" ];
+    inherit (g.ha) nodes strict;
+  };
+
   # Blocks replacement while the guest is in the data; quarry plan guards removal.
   preventDestroy = name: !(lib.elem name cfg.retired);
 
@@ -105,7 +141,7 @@ let
     // lib.optionalAttrs (g.sshKeys != [ ]) { user_account.keys = sshKeys g; };
     lifecycle = {
       prevent_destroy = preventDestroy name;
-      ignore_changes = [ "operating_system" ];
+      ignore_changes = [ "operating_system" ] ++ placement g;
     };
   };
 
@@ -174,10 +210,11 @@ let
     };
     lifecycle = {
       prevent_destroy = preventDestroy name;
-      ignore_changes = [ "disk[0].import_from" ];
+      ignore_changes = [ "disk[0].import_from" ] ++ placement g;
     };
   };
 
+  withHa = lib.filterAttrs (_: g: g.ha != null) cfg.guests;
   ofKind = kind: lib.filterAttrs (_: g: g.kind == kind) cfg.guests;
 
   created = lib.filterAttrs (_: st: !st.external) cfg.storage;
@@ -192,6 +229,11 @@ let
     ) cfg.guests;
     proxmox_virtual_environment_container = lib.mapAttrs container (ofKind "lxc");
     proxmox_virtual_environment_vm = lib.mapAttrs vm (ofKind "vm");
+    proxmox_replication = lib.listToAttrs (
+      lib.concatLists (lib.mapAttrsToList replications cfg.guests)
+    );
+    proxmox_haresource = lib.mapAttrs haResource withHa;
+    proxmox_harule = lib.mapAttrs haRule (lib.filterAttrs (_: g: g.ha.nodes != { }) withHa);
   };
 in
 {
