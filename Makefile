@@ -59,6 +59,7 @@ e2e: ## End to end on the testbed (dev-02 only: needs 10.77.0.31:8006 and the te
 	tests/e2e/lxc.sh
 	tests/e2e/vm.sh
 	tests/e2e/disks.sh
+	tests/e2e/rootfs.sh
 	tests/e2e/net.sh
 	tests/e2e/fw.sh
 	tests/e2e/access.sh

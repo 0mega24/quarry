@@ -17,3 +17,4 @@
 - 2026-12-08: M7 A: VM data disk slots are pinned (required with more than one mount); plan refuses to detach VM disks; e2e vm step 3b.
 - 2026-12-08: bd quarry-2se.13.4 (branch vm-foreign-nested): cpuType, guestAgent, cloudInitUser for VMs; e2e foreign: a pinned Debian 13 cloud image logs in as debian, a host-CPU NixOS VM has /dev/kvm and vmx.
 - 2026-12-08: VM disk options (branch vm-disk-options, bd quarry-2se.13.2): bus, serial, format, cache and ssd per disk, boot order for a root not on scsi; e2e disks.
+- 2026-12-08: VM root file system type (branch vm-root-fs, bd quarry-2se.13.3): quarry.vm.rootFsType ext4|xfs|btrfs, xfs and btrfs through the repart image; decision 0005 proposed.
