@@ -85,8 +85,9 @@ func newRoot(stdout, stderr io.Writer, code *int) *cobra.Command {
 		Long: `Build the config with nix build NIX-BUILD-ARGS..., plan it with OpenTofu, and save the plan.
 
 Exits 0 when there is nothing to change, 2 when a plan with changes is saved, and 1 when it refuses:
-a guest to destroy that is not in quarry.retired, a guest to create whose VMID is in use, node
-networks and guests changed together, or moves that quarry move must make first.`,
+a guest to destroy that is not in quarry.retired, a guest to create whose VMID is in use, a disk
+to detach from a VM, node networks and guests changed together, or moves that quarry move must
+make first.`,
 		Example: "  quarry plan .#proxmox",
 		// The arguments belong to nix build (--impure, --expr ...), so cobra must not parse them.
 		DisableFlagParsing: true,
