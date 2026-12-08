@@ -346,9 +346,12 @@ let
         datastore_id = storageRef g.rootfs.storage;
         type = "4m";
       };
-      cpu.cores = g.cores;
+      cpu = {
+        inherit (g) cores;
+      }
+      // nonNull { type = g.cpuType; };
       memory.dedicated = g.memoryMiB;
-      agent.enabled = true;
+      agent.enabled = g.guestAgent;
       operating_system.type = "l26";
       scsi_hardware = "virtio-scsi-single";
       serial_device = [ { device = "socket"; } ];
@@ -390,7 +393,7 @@ let
       }
       // lib.optionalAttrs (g.sshKeys != [ ]) {
         user_account = {
-          username = "root";
+          username = g.cloudInitUser;
           keys = sshKeys g;
         };
       };
