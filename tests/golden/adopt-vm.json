@@ -1,0 +1,101 @@
+{
+  "import": [
+    {
+      "id": "pve-1/242",
+      "to": "proxmox_virtual_environment_vm.vm-01"
+    }
+  ],
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_virtual_environment_vm": {
+      "vm-01": {
+        "agent": {
+          "enabled": true
+        },
+        "bios": "ovmf",
+        "cpu": {
+          "cores": 1
+        },
+        "disk": [
+          {
+            "datastore_id": "local",
+            "discard": "on",
+            "interface": "scsi0",
+            "iothread": true,
+            "size": 8
+          }
+        ],
+        "efi_disk": {
+          "datastore_id": "local",
+          "type": "4m"
+        },
+        "initialization": {
+          "datastore_id": "local",
+          "ip_config": [
+            {
+              "ipv4": {
+                "address": "10.99.0.72/24",
+                "gateway": "10.99.0.1"
+              }
+            }
+          ]
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "disk[0].import_from",
+            "initialization[0].user_account"
+          ],
+          "prevent_destroy": true
+        },
+        "machine": "q35",
+        "memory": {
+          "dedicated": 512
+        },
+        "migrate": true,
+        "name": "vm-01",
+        "network_device": [
+          {
+            "bridge": "vmbr1",
+            "disconnected": false,
+            "enabled": null,
+            "firewall": false,
+            "mac_address": "02:00:00:00:02:42",
+            "model": "virtio",
+            "mtu": null,
+            "queues": null,
+            "rate_limit": null,
+            "trunks": null,
+            "vlan_id": null
+          }
+        ],
+        "node_name": "pve-1",
+        "on_boot": true,
+        "operating_system": {
+          "type": "l26"
+        },
+        "scsi_hardware": "virtio-scsi-single",
+        "serial_device": [
+          {
+            "device": "socket"
+          }
+        ],
+        "started": true,
+        "tags": [],
+        "vm_id": 242
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}

@@ -22,6 +22,8 @@ func TestRunUsage(t *testing.T) {
 		{"apply with an argument", []string{"apply", "x"}, exitUsage, "apply takes no arguments"},
 		{"plan help", []string{"plan", "--help"}, exitOK, "quarry plan .#proxmox"},
 		{"apply without a plan", []string{"apply"}, exitFailed, "no saved plan with changes"},
+		{"adopt without a guest", []string{"adopt"}, exitUsage, "adopt takes NODE/VMID and an optional NAME"},
+		{"adopt with a bad guest", []string{"adopt", "pve-1"}, exitFailed, `"pve-1" is not NODE/VMID`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

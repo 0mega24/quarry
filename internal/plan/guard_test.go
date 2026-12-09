@@ -2,9 +2,12 @@ package plan
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -41,7 +44,7 @@ func TestRefusedDeletes(t *testing.T) {
 }
 
 func TestTakenVMIDs(t *testing.T) {
-	used := map[int]bool{301: true}
+	used := map[int]liveGuest{301: {Node: "pve-1", Type: "lxc"}}
 	tests := []struct {
 		name    string
 		changes []resourceChange
@@ -94,7 +97,7 @@ func TestUsedVMIDs(t *testing.T) {
 			http.Error(w, "no", http.StatusUnauthorized)
 			return
 		}
-		_, _ = w.Write([]byte(`{"data":[{"vmid":201},{"vmid":9101}]}`))
+		_, _ = w.Write([]byte(`{"data":[{"vmid":201,"node":"pve-1","type":"lxc"},{"vmid":9101,"node":"pve-2","type":"qemu"}]}`))
 	}))
 	defer srv.Close()
 
@@ -103,8 +106,8 @@ func TestUsedVMIDs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("usedVMIDs() error = %v", err)
 	}
-	if !got[201] || !got[9101] || len(got) != 2 {
-		t.Errorf("usedVMIDs() = %v, want 201 and 9101", got)
+	if got[201] != (liveGuest{Node: "pve-1", Type: "lxc"}) || got[9101] != (liveGuest{Node: "pve-2", Type: "qemu"}) || len(got) != 2 {
+		t.Errorf("usedVMIDs() = %v, want 201 on pve-1 and 9101 on pve-2", got)
 	}
 
 	api.token = "wrong"
@@ -145,5 +148,298 @@ func TestDroppedDisks(t *testing.T) {
 				t.Errorf("droppedDisks() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestImportsWithChanges(t *testing.T) {
+	const shown = `[
+	  {"address": "proxmox_virtual_environment_container.a", "change": {"actions": ["no-op"],
+	    "before": {"vm_id": 241}, "after": {"vm_id": 241}, "importing": {"id": "pve-1/241"}}},
+	  {"address": "proxmox_virtual_environment_vm.b", "change": {"actions": ["update"],
+	    "before": {"vm_id": 242, "memory": [{"dedicated": 512}]},
+	    "after": {"vm_id": 242, "memory": [{"dedicated": 1024}]}, "importing": {"id": "pve-1/242"}}},
+	  {"address": "proxmox_virtual_environment_vm.c", "change": {"actions": ["update"],
+	    "before": {"cores": 1}, "after": {"cores": 2}}}
+	]`
+	var changes []importChange
+	if err := json.Unmarshal([]byte(shown), &changes); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`proxmox_virtual_environment_vm.b (update): memory [{"dedicated":512}] -> [{"dedicated":1024}]`}
+	if got := importsWithChanges(changes); !slices.Equal(got, want) {
+		t.Errorf("importsWithChanges() = %q, want %q", got, want)
+	}
+}
+
+func TestAdoptionErrors(t *testing.T) {
+	live := map[int]liveGuest{241: {Node: "pve-1", Type: "lxc"}, 242: {Node: "pve-2", Type: "qemu"}}
+	imp := func(to, id string) importBlock { return importBlock{To: to, ID: id} }
+	tests := []struct {
+		name    string
+		imports []importBlock
+		inState map[string]bool
+		want    []string
+	}{
+		{"matches", []importBlock{imp(ct+".a", "pve-1/241")}, nil, nil},
+		{"not in use", []importBlock{imp(ct+".a", "pve-1/243")},
+			nil, []string{"guest a: no guest has VMID 243 to adopt"}},
+		{"other node", []importBlock{imp(vm+".b", "pve-1/242")},
+			nil, []string{"guest b: VMID 242 is on node pve-2, not pve-1"}},
+		{"other kind", []importBlock{imp(vm+".a", "pve-1/241")},
+			nil, []string{"guest a: VMID 241 is a container (lxc), not a vm"}},
+		{"already in state", []importBlock{imp(vm+".b", "pve-1/242")},
+			map[string]bool{vm + ".b": true}, nil},
+		{"not a guest", []importBlock{imp("proxmox_haresource.a", "ct:999")}, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := adoptionErrors(tt.imports, tt.inState, live); !slices.Equal(got, tt.want) {
+				t.Errorf("adoptionErrors() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The import of an unchanged container and VM, as bpg 0.123 plans it on the testbed: blocks at the
+// provider's defaults are empty in the imported state, and provider-only attributes are unset.
+const importNoiseJSON = `[
+  {"address": "proxmox_virtual_environment_container.a", "type": "proxmox_virtual_environment_container",
+   "change": {"actions": ["update"], "importing": {"id": "pve-1/241"},
+    "before": {"console": [{"enabled": true, "tty_count": 2, "type": "tty"}], "cpu": [], "memory": [],
+      "migrate": false, "timeout_start": null, "vm_id": null},
+    "after": {"console": [], "cpu": [{"architecture": "amd64", "cores": 1, "limit": 0, "units": null}],
+      "memory": [{"dedicated": 512, "swap": 0}], "migrate": true, "timeout_start": 300, "vm_id": 241}}},
+  {"address": "proxmox_virtual_environment_vm.b", "type": "proxmox_virtual_environment_vm",
+   "change": {"actions": ["update"], "importing": {"id": "pve-1/242"},
+    "before": {"agent": [], "cpu": [], "memory": [], "migrate": false},
+    "after": {"agent": [{"enabled": false, "timeout": "15m", "trim": false, "type": "virtio", "wait_for_ip": []}],
+      "cpu": [{"affinity": null, "architecture": null, "cores": 1, "flags": null, "hotplugged": 0, "limit": 0,
+        "numa": false, "sockets": 1, "type": "qemu64", "units": null}],
+      "memory": [{"dedicated": 512, "floating": 0, "hugepages": null, "keep_hugepages": false, "shared": 0}],
+      "migrate": true}}}
+]`
+
+func TestImportNoiseIsNoChange(t *testing.T) {
+	var changes []importChange
+	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
+		t.Fatal(err)
+	}
+	if got := importsWithChanges(changes); got != nil {
+		t.Errorf("importsWithChanges() = %q, want none", got)
+	}
+	// Memory that is not the default is a change, even where the imported state has no block.
+	changes[1].Change.After["memory"] = json.RawMessage(`[{"dedicated": 1024, "floating": 0, "shared": 0}]`)
+	want := []string{`proxmox_virtual_environment_vm.b (update): memory [] -> [{"dedicated":1024,"floating":0,"shared":0}]`}
+	if got := importsWithChanges(changes); !slices.Equal(got, want) {
+		t.Errorf("importsWithChanges() = %q, want %q", got, want)
+	}
+}
+
+func TestImportFills(t *testing.T) {
+	var changes []importChange
+	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
+		t.Fatal(err)
+	}
+	got := importFills(changes)
+	want := map[string][]string{
+		ct + ".a": {"console", "cpu", "memory", "migrate", "timeout_start", "vm_id"},
+		vm + ".b": {"agent", "cpu", "memory", "migrate"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("importFills() = %v, want keys %v", got, want)
+	}
+	for addr, keys := range want {
+		if k := slices.Sorted(maps.Keys(got[addr])); !slices.Equal(k, keys) {
+			t.Errorf("importFills()[%s] keys = %v, want %v", addr, k, keys)
+		}
+	}
+	if v := compact(got[ct+".a"]["vm_id"]); v != "241" {
+		t.Errorf("vm_id fill = %s, want the planned 241", v)
+	}
+	// A block with a value known only after the apply is not filled: the fill would leave it out.
+	unknown := changes[1]
+	unknown.Change.AfterUnknown = map[string]json.RawMessage{"cpu": json.RawMessage(`[{"units": true}]`), "agent": json.RawMessage(`[{}]`)}
+	if fill := importFills([]importChange{unknown})[vm+".b"]; fill["cpu"] != nil || fill["agent"] == nil {
+		t.Errorf("importFills() keys = %v, want agent but not cpu", slices.Sorted(maps.Keys(fill)))
+	}
+	// A real change is not filled: the guard refuses it.
+	changes[1].Change.After["memory"] = json.RawMessage(`[{"dedicated": 1024}]`)
+	if _, ok := importFills(changes)[vm+".b"]["memory"]; ok {
+		t.Error("importFills() fills a real memory change")
+	}
+}
+
+func TestHoldImports(t *testing.T) {
+	config := []byte(`{"resource": {"` + ct + `": {"a": {"vm_id": 241, "lifecycle": {"ignore_changes": ["operating_system"]}}},
+	  "` + vm + `": {"b": {"vm_id": 242}}}}`)
+	fills := map[string]map[string]json.RawMessage{ct + ".a": {"cpu": nil, "console": nil}, vm + ".b": {"migrate": nil}}
+	held, err := holdImports(config, fills)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Resource map[string]map[string]struct {
+			VMID      int `json:"vm_id"`
+			Lifecycle struct {
+				IgnoreChanges []string `json:"ignore_changes"`
+			} `json:"lifecycle"`
+		} `json:"resource"`
+	}
+	if err := json.Unmarshal(held, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Resource[ct]["a"].Lifecycle.IgnoreChanges; !slices.Equal(got, []string{"operating_system", "console", "cpu"}) {
+		t.Errorf("container ignore_changes = %v", got)
+	}
+	if got := doc.Resource[vm]["b"].Lifecycle.IgnoreChanges; !slices.Equal(got, []string{"migrate"}) {
+		t.Errorf("vm ignore_changes = %v", got)
+	}
+	if doc.Resource[ct]["a"].VMID != 241 {
+		t.Error("holdImports() lost a value")
+	}
+	if _, err := holdImports(config, map[string]map[string]json.RawMessage{vm + ".c": {"cpu": nil}}); err == nil {
+		t.Error("holdImports() accepts a resource that is not in the config")
+	}
+}
+
+func TestFillAttributes(t *testing.T) {
+	state := []byte(`{"version": 4, "serial": 7, "lineage": "l", "resources": [
+	  {"mode": "managed", "type": "` + ct + `", "name": "a", "instances": [{"attributes": {"cpu": [], "vm_id": null, "big": 12345678901234567890}}]},
+	  {"mode": "managed", "type": "` + vm + `", "name": "b", "instances": [{"attributes": {"cpu": []}}]}]}`)
+	fills := map[string]map[string]json.RawMessage{
+		ct + ".a":    {"cpu": json.RawMessage(`[{"cores":1}]`), "vm_id": json.RawMessage(`241`)},
+		vm + ".gone": {"cpu": json.RawMessage(`[{"cores":1}]`)},
+	}
+	filled, hit, err := fillAttributes(state, fills)
+	if err != nil || !hit {
+		t.Fatalf("fillAttributes() = %v, %v", hit, err)
+	}
+	if _, hit, _ := fillAttributes(state, map[string]map[string]json.RawMessage{vm + ".gone": nil}); hit {
+		t.Error("fillAttributes() reports a fill for a resource not in the state")
+	}
+	var doc struct {
+		Serial    int `json:"serial"`
+		Resources []struct {
+			Instances []struct {
+				Attributes map[string]json.RawMessage `json:"attributes"`
+			} `json:"instances"`
+		} `json:"resources"`
+	}
+	if err := json.Unmarshal(filled, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Serial != 8 {
+		t.Errorf("serial = %d, want 8", doc.Serial)
+	}
+	a, b := doc.Resources[0].Instances[0].Attributes, doc.Resources[1].Instances[0].Attributes
+	if compact(a["cpu"]) != `[{"cores":1}]` || compact(a["vm_id"]) != "241" || compact(a["big"]) != "12345678901234567890" {
+		t.Errorf("container attributes = %s %s %s", a["cpu"], a["vm_id"], a["big"])
+	}
+	if compact(b["cpu"]) != "[]" {
+		t.Errorf("vm b was filled: %s", b["cpu"])
+	}
+}
+
+func TestNoiseUpdates(t *testing.T) {
+	var changes []importChange
+	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
+		t.Fatal(err)
+	}
+	// The same changes after an import whose fill was lost: the guests are in the state.
+	for i := range changes {
+		changes[i].Change.Importing = nil
+	}
+	imports := []importBlock{{To: ct + ".a", ID: "pve-1/241"}, {To: vm + ".b", ID: "pve-1/242"}}
+	if got := noiseUpdates(changes, imports); !slices.Equal(got, []string{ct + ".a", vm + ".b"}) {
+		t.Errorf("noiseUpdates() = %v, want both guests", got)
+	}
+	if got := noiseUpdates(changes, imports[:1]); !slices.Equal(got, []string{ct + ".a"}) {
+		t.Errorf("noiseUpdates() = %v, want only the adopted guest", got)
+	}
+	// A real change goes through as an update.
+	changes[1].Change.After["memory"] = json.RawMessage(`[{"dedicated": 1024}]`)
+	if got := noiseUpdates(changes, imports); !slices.Equal(got, []string{ct + ".a"}) {
+		t.Errorf("noiseUpdates() = %v, want only the noise-only guest", got)
+	}
+	// An import in this plan is held and filled (holdImportNoise), not refused here.
+	changes[0].Change.Importing = &struct {
+		ID string `json:"id"`
+	}{ID: "pve-1/241"}
+	if got := noiseUpdates(changes, imports); got != nil {
+		t.Errorf("noiseUpdates() = %v, want none", got)
+	}
+}
+
+func TestImportUpdates(t *testing.T) {
+	var changes []importChange
+	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
+		t.Fatal(err)
+	}
+	changes[0].Change.Actions = []string{"no-op"}
+	if got := importUpdates(changes); !slices.Equal(got, []string{vm + ".b"}) {
+		t.Errorf("importUpdates() = %v", got)
+	}
+}
+
+func TestUnreadKeys(t *testing.T) {
+	one, zero, kvm := 1, 0, "kvm64"
+	ctData := guestValues{}
+	ctData.CPU.Cores, ctData.Memory.Swap = &one, &zero
+	vmData := guestValues{}
+	vmData.Agent.Enabled = new(bool)
+	tests := []struct {
+		name string
+		typ  string
+		live map[string]string
+		data guestValues
+		want []string
+	}{
+		{"container matches", ct, map[string]string{"cores": "1", "swap": "0"}, ctData, nil},
+		{"container cores unset", ct, map[string]string{"swap": "0"}, ctData, []string{"cores: live unset, data 1"}},
+		{"container swap unset", ct, map[string]string{"cores": "1"}, ctData, []string{"swap: live unset, data 0"}},
+		{"vm matches", vm, map[string]string{"cpu": "qemu64", "balloon": "0", "agent": "0"}, vmData, nil},
+		{"vm cpu flags", vm, map[string]string{"cpu": "cputype=qemu64,flags=+aes", "balloon": "0", "agent": "enabled=0"}, vmData, nil},
+		{"vm cpu unset", vm, map[string]string{"balloon": "0", "agent": "0"}, vmData, []string{"cpu: live unset, data qemu64"}},
+		{"vm balloon unset", vm, map[string]string{"cpu": "qemu64", "agent": "0"}, vmData, []string{"balloon: live unset, data 0"}},
+		{"vm agent unset", vm, map[string]string{"cpu": "qemu64", "balloon": "0"}, vmData, []string{"agent: live unset, data 0"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := unreadKeys(tt.typ, tt.live, tt.data); !slices.Equal(got, tt.want) {
+				t.Errorf("unreadKeys() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	vmData.CPU.Type = &kvm
+	if got := unreadKeys(vm, map[string]string{"cpu": "kvm64", "balloon": "0", "agent": "0"}, vmData); got != nil {
+		t.Errorf("unreadKeys() with the data's cpu type = %q, want none", got)
+	}
+}
+
+// An import that replaces is refused even when its differences are only bpg's defaults.
+func TestImportReplaceIsRefused(t *testing.T) {
+	var changes []importChange
+	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
+		t.Fatal(err)
+	}
+	changes[1].Change.Actions = []string{"delete", "create"}
+	got := importsWithChanges(changes)
+	if len(got) != 1 || !strings.HasPrefix(got[0], vm+".b (delete, create)") {
+		t.Errorf("importsWithChanges() = %q, want the replace of b", got)
+	}
+	if _, ok := importFills(changes)[vm+".b"]; ok {
+		t.Error("importFills() fills a replace")
+	}
+}
+
+func TestKeysNotApplied(t *testing.T) {
+	resources := map[string]map[string]json.RawMessage{
+		ct: {"a": json.RawMessage(`{"initialization": {"user_account": {"keys": ["k"]}}}`)},
+		vm: {"b": json.RawMessage(`{"initialization": {"ip_config": []}}`),
+			"c": json.RawMessage(`{"initialization": {"user_account": {"keys": ["k"]}}}`)},
+	}
+	imports := []importBlock{{To: ct + ".a", ID: "pve-1/241"}, {To: vm + ".b", ID: "pve-1/242"}, {To: "proxmox_pool_membership.a"}}
+	if got := keysNotApplied(imports, resources); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("keysNotApplied() = %q, want [a]", got)
 	}
 }

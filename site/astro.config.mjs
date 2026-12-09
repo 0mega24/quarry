@@ -41,6 +41,7 @@ export default defineConfig({
 						'guides/access',
 						'guides/backups',
 						'guides/node-settings',
+						'guides/adopt-a-guest',
 						'guides/retire-a-guest',
 					],
 				},

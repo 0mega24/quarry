@@ -49,11 +49,12 @@ let
         id = g.rootfs.storage;
         content = disk;
       }
-      {
-        id = g.imageStorage;
-        content = if g.kind == "lxc" then "vztmpl" else "import";
-      }
     ]
+    # An adopted guest has no seed image.
+    ++ lib.optional (!g.adopt) {
+      id = g.imageStorage;
+      content = if g.kind == "lxc" then "vztmpl" else "import";
+    }
     ++ lib.mapAttrsToList (_: m: {
       id = m.storage;
       content = disk;
@@ -330,7 +331,11 @@ let
     ) g.nics;
 in
 lib.concatMap (
-  g: lib.optional (!cfg.nodes ? ${g.node}) "guest ${g.name}: node ${g.node} is not in quarry.nodes"
+  g:
+  lib.optional (!cfg.nodes ? ${g.node}) "guest ${g.name}: node ${g.node} is not in quarry.nodes"
+  ++
+    lib.optional (g.image == null && !g.adopt)
+      "guest ${g.name}: image is needed to create the guest; set image, or adopt = true for a guest that exists"
 ) guests
 ++ lib.concatMap (
   g:

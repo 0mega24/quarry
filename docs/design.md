@@ -81,7 +81,13 @@ OpenTofu.
 - Backup jobs are data (`quarry.backups`): schedule, storage, guests by name or all, mode,
   compression, retention. The storage must allow backup content. PBS storage waits for a decision
   on how its password reaches the provider without the Nix store.
-- Existing objects are adopted with import blocks; adoption must plan zero changes.
+- Existing objects are adopted with import blocks; adoption must plan zero changes. A guest with
+  `adopt = true` gets import blocks for itself and the pool membership, firewall, HA and
+  replication objects the data names; it has no seed image and no `import_from`, and its keys
+  (written only at creation) are ignored. `quarry adopt NODE/VMID` writes the data from the live
+  guest and lists the live keys quarry cannot express (exit 3). `quarry plan` checks that each
+  guest to import exists on the data's node with the data's kind, and refuses an import that also
+  changes the object.
 - Node interfaces quarry names (`nodes.<n>.network`: bridges, bonds, VLANs) are created and changed
   by it; the others (vmbr0, the NICs) stay as they are. A plan that changes node interfaces and
   guests together is refused: apply the network change alone first.
@@ -97,4 +103,4 @@ OpenTofu.
 |---|---|---|
 | Schema checks | `tests/fixtures/bad/*.nix`, `make test` | each file names the error it must produce (`# expect: ...`) |
 | Generation | `tests/fixtures/good/*.nix` + `tests/golden/*.json`, `make test` | generated JSON equals the golden file (`UPDATE=1` rewrites it) |
-| End to end | `tests/e2e/{lxc,vm}.sh`, `make e2e` on dev-02 | plan, apply, no takeover of a used VMID, check, plan shows no change, refused removal, retire, destroy on the testbed |
+| End to end | `tests/e2e/*.sh`, `make e2e` on dev-02 (adoption: `adopt.sh`) | plan, apply, no takeover of a used VMID, check, plan shows no change, refused removal, retire, destroy on the testbed |
