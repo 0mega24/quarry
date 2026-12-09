@@ -17,7 +17,7 @@
       kind = "lxc";
       node = "pve-1";
       vmid = 241;
-      adopt = true;
+      origin = "adopted";
       rootfs = {
         storage = "tank";
         sizeGiB = 8;

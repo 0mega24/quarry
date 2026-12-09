@@ -142,9 +142,9 @@ another node and other storage at once. Then run quarry plan again.`,
 
 	adoptCmd := &cobra.Command{
 		Use:   "adopt NODE/VMID [NAME]",
-		Short: "Print the data of a live guest, with adopt = true, as a Nix file",
+		Short: "Print the data of a live guest, with origin = \"adopted\", as a Nix file",
 		Long: `Read the guest NODE/VMID through the Proxmox API (read only) and print its data in quarry's
-schema as a Nix file with adopt = true: config, disks, network, pool, firewall, HA and replication.
+schema as a Nix file with origin = "adopted": config, disks, network, pool, firewall, HA and replication.
 NAME is the guest's name in the data; without it, the guest's host name.
 
 Live keys that quarry cannot express are listed in a comment at the top of the file, and the

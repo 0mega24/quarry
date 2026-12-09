@@ -1,4 +1,4 @@
-# expect: guest web-01: cpuType, guestAgent and cloudInitUser are only for VMs
+# expect: guest web-01: cpuType, guestAgent, cloudInitUser, cloudInit, balloonMiB and vga are only for VMs
 {
   quarry = {
     nodes.pve-1 = { };

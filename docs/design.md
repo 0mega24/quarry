@@ -82,7 +82,7 @@ OpenTofu.
   compression, retention. The storage must allow backup content. PBS storage waits for a decision
   on how its password reaches the provider without the Nix store.
 - Existing objects are adopted with import blocks; adoption must plan zero changes. A guest with
-  `adopt = true` gets import blocks for itself and the pool membership, firewall, HA and
+  `origin = "adopted"` gets import blocks for itself and the pool membership, firewall, HA and
   replication objects the data names; it has no seed image and no `import_from`, and its keys
   (written only at creation) are ignored. `quarry adopt NODE/VMID` writes the data from the live
   guest and lists the live keys quarry cannot express (exit 3). `quarry plan` checks that each

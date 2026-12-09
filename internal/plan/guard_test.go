@@ -387,6 +387,11 @@ func TestUnreadKeys(t *testing.T) {
 	ctData.CPU.Cores, ctData.Memory.Swap = &one, &zero
 	vmData := guestValues{}
 	vmData.Agent.Enabled = new(bool)
+	// balloonMiB = null in the data, and balloonMiB = 1024.
+	vmOwnBalloon, vmFloor := vmData, vmData
+	vmOwnBalloon.Lifecycle.IgnoreChanges = []string{"memory[0].floating"}
+	floor := 1024
+	vmFloor.Memory.Floating = &floor
 	tests := []struct {
 		name string
 		typ  string
@@ -401,6 +406,9 @@ func TestUnreadKeys(t *testing.T) {
 		{"vm cpu flags", vm, map[string]string{"cpu": "cputype=qemu64,flags=+aes", "balloon": "0", "agent": "enabled=0"}, vmData, nil},
 		{"vm cpu unset", vm, map[string]string{"balloon": "0", "agent": "0"}, vmData, []string{"cpu: live unset, data qemu64"}},
 		{"vm balloon unset", vm, map[string]string{"cpu": "qemu64", "agent": "0"}, vmData, []string{"balloon: live unset, data 0"}},
+		{"vm balloon as Proxmox has it", vm, map[string]string{"cpu": "qemu64", "agent": "0"}, vmOwnBalloon, nil},
+		{"vm balloon floor", vm, map[string]string{"cpu": "qemu64", "balloon": "1024", "agent": "0"}, vmFloor, nil},
+		{"vm balloon floor unset", vm, map[string]string{"cpu": "qemu64", "agent": "0"}, vmFloor, []string{"balloon: live unset, data 1024"}},
 		{"vm agent unset", vm, map[string]string{"cpu": "qemu64", "balloon": "0"}, vmData, []string{"agent: live unset, data 0"}},
 	}
 	for _, tt := range tests {

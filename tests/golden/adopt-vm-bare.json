@@ -1,0 +1,109 @@
+{
+  "import": [
+    {
+      "id": "pve-1/150",
+      "to": "proxmox_virtual_environment_vm.edge-01"
+    }
+  ],
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_virtual_environment_vm": {
+      "edge-01": {
+        "agent": {
+          "enabled": true
+        },
+        "bios": "ovmf",
+        "cpu": {
+          "cores": 2,
+          "type": "host"
+        },
+        "disk": [
+          {
+            "datastore_id": "local-zfs",
+            "discard": "on",
+            "interface": "scsi0",
+            "serial": "nixmox-os",
+            "size": 24,
+            "ssd": true
+          }
+        ],
+        "efi_disk": {
+          "datastore_id": "local-zfs",
+          "type": "4m"
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "disk[0].import_from",
+            "initialization[0].user_account",
+            "memory[0].floating"
+          ],
+          "prevent_destroy": true
+        },
+        "machine": "q35",
+        "memory": {
+          "dedicated": 2048
+        },
+        "migrate": true,
+        "name": "edge-01",
+        "network_device": [
+          {
+            "bridge": "vmbr0",
+            "disconnected": false,
+            "enabled": null,
+            "firewall": false,
+            "mac_address": "02:77:00:00:50:01",
+            "model": "virtio",
+            "mtu": null,
+            "queues": null,
+            "rate_limit": null,
+            "trunks": null,
+            "vlan_id": null
+          },
+          {
+            "bridge": "nxnet",
+            "disconnected": false,
+            "enabled": null,
+            "firewall": false,
+            "mac_address": "02:77:00:00:50:02",
+            "model": "virtio",
+            "mtu": 1450,
+            "queues": null,
+            "rate_limit": null,
+            "trunks": null,
+            "vlan_id": null
+          }
+        ],
+        "node_name": "pve-1",
+        "on_boot": true,
+        "operating_system": {
+          "type": "l26"
+        },
+        "scsi_hardware": "virtio-scsi-single",
+        "serial_device": [
+          {
+            "device": "socket"
+          }
+        ],
+        "started": true,
+        "tags": [],
+        "vga": {
+          "type": "serial0"
+        },
+        "vm_id": 150
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}

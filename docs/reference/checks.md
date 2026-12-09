@@ -18,12 +18,13 @@ These look at several options together. quarry reports all of them at once.
 | Uniqueness | two guests with the same VMID, MAC address or static IP address |
 | Storage | a guest disk on a storage that is not in `quarry.storage`, not on the guest's node, or does not allow that content (`rootdir`, `images`, `vztmpl`, `import`); a storage of a type without its required fields (NFS needs `server` and `export`, ZFS needs `pool`, directory needs `path`) |
 | Mounts | a mount path that is not absolute; a VM with more than one mount where a mount has no `slot`; two disks on the same bus and slot; a slot over the bus limit |
-| VM options | disk bus, serial, format, cache or ssd on a container; a disk format on block storage; ssd on virtio; `cpuType`, `guestAgent` or `cloudInitUser` on a container |
+| VM options | disk bus, serial, format, cache or ssd on a container; a disk format on block storage; ssd on virtio; disk `iothread` or `cpuType`, `guestAgent`, `cloudInitUser`, `cloudInit`, `balloonMiB` or `vga` on a container |
 | Replication and HA | a replication target that is the guest's own node or not a known node; a replicated disk that is not on ZFS, or on a ZFS storage the target does not have |
 | SDN | a zone or vnet ID longer than 8 characters; a VLAN zone without a bridge; a VXLAN zone without peers; a vnet in an unknown zone, or without a tag in a VLAN or VXLAN zone; a guest NIC on a vnet whose zone is not on the guest's node |
 | Firewall | a rule that names a security group or IP set that does not exist; a rule with neither an action nor a group |
 | Access | a user ID without `@realm`; a user in an unknown group; an ACL that names both a user and a group, or an unknown group; an ACL role that is neither built in nor declared; a guest in an unknown pool |
-| Adoption | a guest without `image` that does not have `adopt = true` |
+| Adoption | a guest without `image` that does not have `origin = "adopted"` |
+| NIC addresses | a container NIC or a cloud-init VM NIC without `ip`; `ip`, `gateway` or `sshKeys` on a VM with `cloudInit = false` |
 | Backups | a backup job with neither guests nor `all`; a guest or storage that does not exist; a storage that does not allow backups |
 | Node settings | more than 3 DNS servers; an `/etc/hosts` that does not name the node; an apt repository that is not a standard one |
 

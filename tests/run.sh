@@ -38,6 +38,16 @@ for f in tests/fixtures/good/*.nix; do
   fi
 done
 
+# The deprecated adopt = true plans as origin = "adopted" and warns.
+f=tests/fixtures/deprecated/adopt-vm.nix
+got=$(eval_fixture '(q: m: q.plan m)' "$f" || true)
+if grep -qF 'guest option adopt is deprecated; use origin = "adopted"' <<<"$got" &&
+  diff -q tests/golden/adopt-vm.json <(tail -1 <<<"$got" | jq -S .) >/dev/null; then
+  echo "ok   $f"
+else
+  echo "FAIL $f: want the warning and tests/golden/adopt-vm.json, got:"; tail -3 <<<"$got"; fails=$((fails + 1))
+fi
+
 # A btrfs subvolume at or under /nix/store would hide the store the image puts in its parent.
 want="quarry.vm.btrfsSubvolumes: /nix/store must stay in the / or /nix subvolume"
 got=$(nix eval --raw --impure --expr "

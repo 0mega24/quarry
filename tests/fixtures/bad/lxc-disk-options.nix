@@ -1,4 +1,4 @@
-# expect: guest vm-01: rootfs bus, serial, format, cache and ssd are only for VMs
+# expect: guest vm-01: rootfs bus, serial, format, cache, ssd and iothread are only for VMs
 {
   quarry = {
     nodes.pve-1 = { };
