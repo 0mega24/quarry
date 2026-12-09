@@ -1,6 +1,6 @@
 # 0006: `origin` replaces `adopt`; options to adopt VMs made without cloud-init
 
-Date: 2026-12-09. Status: proposed.
+Date: 2026-12-09. Status: accepted.
 
 ## Context
 The 5 nixmox VMs (edge-01, build-01, ci-fast-01, ci-big-01, ci-big-02) cannot be adopted with the
