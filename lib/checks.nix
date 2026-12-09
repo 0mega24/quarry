@@ -24,7 +24,8 @@ let
       ) "guest ${p.name}: ${what} ${p.v} is also used by ${firstUser.${p.v}}"
     ) pairs;
 
-  staticAddress = nic: lib.optional (nic.ip != "dhcp") (lib.head (lib.splitString "/" nic.ip));
+  staticAddress =
+    nic: lib.optional (nic.ip != null && nic.ip != "dhcp") (lib.head (lib.splitString "/" nic.ip));
 
   storages = lib.mapAttrsToList (id: st: st // { inherit id; }) cfg.storage;
 
@@ -51,7 +52,7 @@ let
       }
     ]
     # An adopted guest has no seed image.
-    ++ lib.optional (!g.adopt) {
+    ++ lib.optional (g.origin != "adopted") {
       id = g.imageStorage;
       content = if g.kind == "lxc" then "vztmpl" else "import";
     }
@@ -265,8 +266,8 @@ let
     in
     if g.kind == "lxc" then
       lib.optional (
-        d.bus != "scsi" || d.serial != null || d.format != null || d.cache != null || d.ssd
-      ) "guest ${g.name}: ${d.what} bus, serial, format, cache and ssd are only for VMs"
+        d.bus != "scsi" || d.serial != null || d.format != null || d.cache != null || d.ssd || !d.iothread
+      ) "guest ${g.name}: ${d.what} bus, serial, format, cache, ssd and iothread are only for VMs"
     else
       lib.optional (d.slot != null && d.slot > busLimit.${d.bus})
         "guest ${g.name}: ${d.what} slot ${toString d.slot} is over the ${d.bus} limit (0-${toString busLimit.${d.bus}})"
@@ -334,8 +335,8 @@ lib.concatMap (
   g:
   lib.optional (!cfg.nodes ? ${g.node}) "guest ${g.name}: node ${g.node} is not in quarry.nodes"
   ++
-    lib.optional (g.image == null && !g.adopt)
-      "guest ${g.name}: image is needed to create the guest; set image, or adopt = true for a guest that exists"
+    lib.optional (g.image == null && g.origin != "adopted")
+      "guest ${g.name}: image is needed to create the guest; set image, or origin = \"adopted\" for a guest that exists"
 ) guests
 ++ lib.concatMap (
   g:
@@ -346,9 +347,37 @@ lib.concatMap (
       && lib.any (m: m.slot == null) (lib.attrValues g.mounts)
     )
     "guest ${g.name}: give each mount a slot when a VM has more than one (mounts.\"/a\".slot = 1;), so a new mount never renumbers the others"
+  ++
+    lib.optional
+      (
+        g.kind == "lxc"
+        && (
+          g.cpuType != null
+          || !g.guestAgent
+          || g.cloudInitUser != "root"
+          || !g.cloudInit
+          || g.balloonMiB != 0
+          || g.vga != null
+        )
+      )
+      "guest ${g.name}: cpuType, guestAgent, cloudInitUser, cloudInit, balloonMiB and vga are only for VMs"
+  # A container and cloud-init set the addresses; a VM without cloud-init sets its own.
+  ++ lib.optionals (g.kind == "lxc" || g.cloudInit) (
+    lib.concatLists (
+      lib.imap0 (
+        i: n:
+        lib.optional (n.ip == null)
+          "guest ${g.name}: nic ${toString i} needs ip (\"dhcp\" or an address)${
+            lib.optionalString (g.kind == "vm") " for cloud-init"
+          }"
+      ) g.nics
+    )
+  )
   ++ lib.optional (
-    g.kind == "lxc" && (g.cpuType != null || !g.guestAgent || g.cloudInitUser != "root")
-  ) "guest ${g.name}: cpuType, guestAgent and cloudInitUser are only for VMs"
+    g.kind == "vm"
+    && !g.cloudInit
+    && (g.sshKeys != [ ] || lib.any (n: n.ip != null || n.gateway != null) g.nics)
+  ) "guest ${g.name}: ip, gateway and sshKeys need cloud-init; set them in the guest's config"
   ++ lib.concatLists (
     lib.mapAttrsToList
       (

@@ -11,8 +11,8 @@ quarry adopt pve-1/241 web-01 > hosts/web-01/proxmox.nix   # another name than t
 ```
 
 `quarry adopt NODE/VMID [NAME]` reads the guest through the Proxmox API. It only reads. It prints
-the guest's data as a Nix module with `adopt = true`: cores, memory, disks, NICs, tags, boot order
-(`startup`), pool, firewall, HA and replication. Because the data comes from the live guest, the
+the guest's data as a Nix module with `origin = "adopted"`: cores, memory, disks, NICs, tags, boot
+order (`startup`), pool, firewall, HA and replication. Because the data comes from the live guest, the
 data and the guest agree.
 
 The module sets only `quarry.guests.<name>`. Your data must also have the node, the storage and
@@ -71,10 +71,12 @@ held and shows that plan too. The second plan is the one quarry saves: "N to imp
 After the apply, quarry writes the defaults into the state. The apply does not change or restart
 the guest (see the known issues), and the next plan shows no changes.
 
-## 4. Keep adopt = true
+## 4. Keep origin = "adopted"
 
-Leave `adopt = true` in the data. Once the guest is in the state, its import blocks do nothing.
-Without it, quarry treats the guest as one it creates, and refuses it without a seed `image`.
+Leave `origin = "adopted"` in the data. Once the guest is in the state, its import blocks do
+nothing. Without it, quarry treats the guest as one it creates, and refuses it without a seed
+`image`. Data from an older quarry has `adopt = true`: it still works for one release, with a
+warning. Replace it with `origin = "adopted"`.
 
 ## The guest is in a pool
 
@@ -90,10 +92,10 @@ A pool that quarry did not make cannot be adopted yet: quarry would try to creat
 
 ## A VM that quarry cannot adopt yet
 
-quarry makes every VM with q35, OVMF (UEFI) with a 4m EFI disk, and a cloud-init drive on ide2.
-`quarry adopt` lists a VM that differs (`machine`, `bios`, `efidisk0: unset`, `cloud-init drive:
-none`), and the import plan refuses it: the apply would change the firmware or add disks. A VM with
-SeaBIOS or i440fx, no EFI disk or no cloud-init drive cannot be adopted yet. Do one of these:
+quarry makes every VM with q35 and OVMF (UEFI) with a 4m EFI disk. `quarry adopt` lists a VM that
+differs (`machine`, `bios`, `efidisk0: unset`), and the import plan refuses it: the apply would
+change the firmware or add a disk. A VM with SeaBIOS or i440fx or no EFI disk cannot be adopted
+yet. Do one of these:
 
 - Leave it out of the data. quarry does not touch a guest that is not in the data.
 - Convert it first, as root on its node, then run `quarry adopt` again. For a VM with SeaBIOS the
@@ -102,8 +104,20 @@ SeaBIOS or i440fx, no EFI disk or no cloud-init drive cannot be adopted yet. Do 
 
   ```sh
   qm set 242 --machine q35 --bios ovmf --efidisk0 local:1,efitype=4m
-  qm set 242 --ide2 local:cloudinit   # the storage of the root disk
   ```
+
+## A VM without cloud-init
+
+A VM made without a cloud-init drive (nixmox made its VMs so) sets its own name and addresses.
+`quarry adopt` writes `cloudInit = false` and NICs without `ip`, and also keeps the other things
+such a VM often has as they are:
+
+| Live | Data |
+|---|---|
+| no cloud-init drive, no `ipconfig` | `cloudInit = false;`, NICs without `ip` and `gateway` |
+| `balloon` unset | `balloonMiB = null;` (see the known issues before a memory change) |
+| a disk without `iothread` | `iothread = false;` on that disk |
+| `vga: serial0` | `vga = "serial0";` |
 
 ## SSH keys of an adopted guest
 

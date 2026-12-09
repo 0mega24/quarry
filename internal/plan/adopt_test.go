@@ -25,7 +25,7 @@ func testbedContainer() liveData {
 const testbedContainerNix = `# quarry adopt quarry-pve-1/241: the live guest as quarry data.
 {
   quarry.guests.e2e-adopt-lxc = {
-    adopt = true;
+    origin = "adopted";
     kind = "lxc";
     node = "quarry-pve-1";
     vmid = 241;
@@ -101,7 +101,7 @@ func testbedVM() liveData {
 const testbedVMNix = `# quarry adopt quarry-pve-1/242: the live guest as quarry data.
 {
   quarry.guests.e2e-adopt-vm = {
-    adopt = true;
+    origin = "adopted";
     kind = "vm";
     node = "quarry-pve-1";
     vmid = 242;
@@ -190,7 +190,6 @@ func TestAdoptUnmatched(t *testing.T) {
 	nix, unmatched := adoptData(g)
 	want := []string{
 		"agent: unset; quarry sets agent=0 or 1",
-		"balloon: unset (Proxmox balloons the memory); quarry sets balloon=0",
 		"boot: order=net0;scsi0; quarry boots the root disk scsi0 first",
 		"cpu: unset (Proxmox runs kvm64); quarry sets qemu64",
 		"description: made by hand",
@@ -265,5 +264,94 @@ func TestAdoptStartupNoOrder(t *testing.T) {
 	}
 	if strings.Contains(nix, "startup = {") {
 		t.Errorf("adoptData() writes a startup block without an order:\n%s", nix)
+	}
+}
+
+// A VM as nixmox made them (edge-01): no cloud-init drive and no ipconfig, Proxmox's own balloon,
+// EFI vars without keys, a root disk without iothread and a serial console as display.
+func nixmoxVM() liveData {
+	return liveData{
+		Name: "edge-01", Node: "nexus", VMID: 150, Type: "qemu", Status: "running",
+		Config: map[string]string{
+			"agent": "1", "bios": "ovmf", "boot": "order=scsi0", "cores": "2", "cpu": "host",
+			"efidisk0": "local-zfs:vm-150-disk-0,efitype=4m,pre-enrolled-keys=0,size=1M",
+			"machine":  "q35", "memory": "2048", "name": "edge-01", "onboot": "1", "ostype": "l26",
+			"net0":   "virtio=02:77:00:00:50:01,bridge=vmbr0",
+			"scsi0":  "local-zfs:vm-150-disk-1,discard=on,serial=nixmox-os,size=24G,ssd=1",
+			"scsihw": "virtio-scsi-single", "serial0": "socket", "vga": "serial0",
+		},
+	}
+}
+
+const nixmoxVMNix = `# quarry adopt nexus/150: the live guest as quarry data.
+{
+  quarry.guests.edge-01 = {
+    origin = "adopted";
+    kind = "vm";
+    node = "nexus";
+    vmid = 150;
+    cores = 2;
+    memoryMiB = 2048;
+    balloonMiB = null;
+    cpuType = "host";
+    guestAgent = true;
+    cloudInit = false;
+    vga = "serial0";
+    rootfs = {
+      storage = "local-zfs";
+      sizeGiB = 24;
+      serial = "nixmox-os";
+      ssd = true;
+      iothread = false;
+    };
+    nics = [
+      {
+        bridge = "vmbr0";
+        mac = "02:77:00:00:50:01";
+      }
+    ];
+    started = true;
+    startOnBoot = true;
+    tags = [ ];
+  };
+}
+`
+
+func TestAdoptNixmoxVM(t *testing.T) {
+	nix, unmatched := adoptData(nixmoxVM())
+	if nix != nixmoxVMNix {
+		t.Errorf("adoptData() =\n%s\nwant\n%s", nix, nixmoxVMNix)
+	}
+	if unmatched != nil {
+		t.Errorf("unmatched = %q, want none", unmatched)
+	}
+}
+
+// The parts of these keys that quarry has no option for stay unmatched.
+func TestAdoptNixmoxVMUnmatched(t *testing.T) {
+	g := nixmoxVM()
+	g.Config["efidisk0"] = "local-zfs:vm-150-disk-0,efitype=4m,pre-enrolled-keys=1,size=1M"
+	g.Config["vga"] = "std,memory=32"
+	g.Config["ipconfig0"] = "ip=dhcp"
+	_, unmatched := adoptData(g)
+	want := []string{
+		"efidisk0.pre-enrolled-keys: 1; quarry sets 0",
+		"ipconfig0: ip=dhcp; quarry writes no ipconfig without a cloud-init drive",
+		"vga.memory: 32",
+	}
+	if !slices.Equal(unmatched, want) {
+		t.Errorf("unmatched = %q, want %q", unmatched, want)
+	}
+}
+
+// Proxmox's balloon: 0 is the provider's default and quarry writes nothing; another floor is kept.
+func TestAdoptBalloon(t *testing.T) {
+	for live, want := range map[string]string{"0": "", "1024": "balloonMiB = 1024;"} {
+		g := nixmoxVM()
+		g.Config["balloon"] = live
+		nix, _ := adoptData(g)
+		if got := strings.Contains(nix, "balloonMiB"); got != (want != "") || !strings.Contains(nix, want) {
+			t.Errorf("balloon %s: adoptData() =\n%s\nwant balloon line %q", live, nix, want)
+		}
 	}
 }

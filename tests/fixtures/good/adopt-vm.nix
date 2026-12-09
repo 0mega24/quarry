@@ -11,7 +11,7 @@
       kind = "vm";
       node = "pve-1";
       vmid = 242;
-      adopt = true;
+      origin = "adopted";
       rootfs = {
         storage = "local";
         sizeGiB = 8;

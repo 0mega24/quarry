@@ -48,7 +48,7 @@ list, so `quarry move` can be run again after a failure. Then run `quarry plan` 
 ## quarry adopt NODE/VMID [NAME]
 
 Reads the guest NODE/VMID through the Proxmox API (read only) and prints its data as a Nix module
-with `adopt = true`. NAME is the guest's name in the data; without it, the host name. See
+with `origin = "adopted"`. NAME is the guest's name in the data; without it, the host name. See
 [Adopt a guest](../guides/adopt-a-guest.md).
 
 ```sh

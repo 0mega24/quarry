@@ -61,13 +61,18 @@ let
     name: g: "proxmox_virtual_environment_${if g.kind == "lxc" then "container" else "vm"}.${name}";
   haId = g: "${if g.kind == "lxc" then "ct" else "vm"}:${toString g.vmid}";
 
+  adopted = g: g.origin == "adopted";
+
+  # bpg reads an unset balloon as 0, so the data's null keeps the live value out of the plan.
+  ownBalloon = g: lib.optional (g.balloonMiB == null) "memory[0].floating";
+
   # Proxmox writes the keys only at creation and never shows them, so an adopted guest's keys are
   # unknown and must not plan as a change.
-  createdOnly = g: lib.optional g.adopt "initialization[0].user_account";
+  createdOnly = g: lib.optional (adopted g) "initialization[0].user_account";
 
   # bpg reads an unset container console as its defaults on each refresh, and the data has no
   # console: the update would take it out and restart the container. An adopted one keeps its own.
-  ownConsole = g: lib.optional g.adopt "console";
+  ownConsole = g: lib.optional (adopted g) "console";
 
   # Under HA, Proxmox moves the guest; the data's node is only where it was created.
   placement = g: lib.optional (g.ha != null) "node_name";
@@ -254,7 +259,7 @@ let
       discard = "on";
     }
     # QEMU has no iothread for sata.
-    // lib.optionalAttrs (d.bus != "sata") { iothread = true; }
+    // lib.optionalAttrs (d.iothread && d.bus != "sata") { iothread = true; }
     // lib.optionalAttrs d.ssd { ssd = true; }
     // nonNull {
       inherit (d) serial cache;
@@ -361,7 +366,7 @@ let
       };
     }
     # An adopted container keeps the template and OS type it was made with.
-    // lib.optionalAttrs (!g.adopt) {
+    // lib.optionalAttrs (!adopted g) {
       operating_system = {
         template_file_id = templateId name;
         type = "nixos";
@@ -392,13 +397,17 @@ let
         inherit (g) cores;
       }
       // nonNull { type = g.cpuType; };
-      memory.dedicated = g.memoryMiB;
+      memory = {
+        dedicated = g.memoryMiB;
+      }
+      # 0 is the provider's default: no balloon device.
+      // lib.optionalAttrs (g.balloonMiB != null && g.balloonMiB != 0) { floating = g.balloonMiB; };
       agent.enabled = g.guestAgent;
       operating_system.type = "l26";
       scsi_hardware = "virtio-scsi-single";
       serial_device = [ { device = "socket"; } ];
       disk = [
-        (vmDisk 0 g.rootfs // lib.optionalAttrs (!g.adopt) { import_from = templateId name; })
+        (vmDisk 0 g.rootfs // lib.optionalAttrs (!adopted g) { import_from = templateId name; })
       ]
       ++ map (m: vmDisk m.slot m // { inherit (m) backup; }) (
         lib.sort (a: b: a.bus < b.bus || (a.bus == b.bus && a.slot < b.slot)) (vmMounts g)
@@ -417,6 +426,12 @@ let
         trunks = null;
         vlan_id = null;
       }) g.nics;
+      lifecycle = {
+        prevent_destroy = preventDestroy name;
+        ignore_changes = [ "disk[0].import_from" ] ++ placement g ++ createdOnly g ++ ownBalloon g;
+      };
+    }
+    // lib.optionalAttrs g.cloudInit {
       initialization = {
         datastore_id = storageRef g.rootfs.storage;
         ip_config = ipConfig g;
@@ -427,11 +442,8 @@ let
           keys = sshKeys g;
         };
       };
-      lifecycle = {
-        prevent_destroy = preventDestroy name;
-        ignore_changes = [ "disk[0].import_from" ] ++ placement g ++ createdOnly g;
-      };
     }
+    // lib.optionalAttrs (g.vga != null) { vga.type = g.vga; }
     # Proxmox boots scsi0 when nothing else is named.
     // lib.optionalAttrs (g.rootfs.bus != "scsi") { boot_order = [ (diskInterface 0 g.rootfs) ]; }
     // startup g
@@ -472,7 +484,7 @@ let
     }) (replications name g);
 
   imports = lib.concatLists (
-    lib.mapAttrsToList adoptImports (lib.filterAttrs (_: g: g.adopt) cfg.guests)
+    lib.mapAttrsToList adoptImports (lib.filterAttrs (_: adopted) cfg.guests)
   );
   ofKind = kind: lib.filterAttrs (_: g: g.kind == kind) cfg.guests;
 
@@ -647,7 +659,7 @@ let
     proxmox_storage_zfspool = ofType "zfspool";
     proxmox_virtual_environment_file = lib.mapAttrs' (
       name: g: lib.nameValuePair (templateName name) (templateResource name g)
-    ) (lib.filterAttrs (_: g: !g.adopt) cfg.guests);
+    ) (lib.filterAttrs (_: g: !adopted g) cfg.guests);
     proxmox_virtual_environment_container = lib.mapAttrs container (ofKind "lxc");
     proxmox_virtual_environment_vm = lib.mapAttrs vm (ofKind "vm");
     proxmox_replication = lib.listToAttrs (

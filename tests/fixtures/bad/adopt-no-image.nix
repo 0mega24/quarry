@@ -1,4 +1,4 @@
-# expect: guest a: image is needed to create the guest; set image, or adopt = true for a guest that exists
+# expect: guest a: image is needed to create the guest; set image, or origin = "adopted" for a guest that exists
 {
   quarry = {
     nodes.pve-1 = { };

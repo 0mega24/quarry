@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# End to end on the testbed (run on dev-02, which reaches 10.77.0.31:8006): make a container (241)
-# and a VM (242) through the API, not with quarry; write their data with quarry adopt; the import
+# End to end on the testbed (run on dev-02, which reaches 10.77.0.31:8006): make a container (241),
+# a VM (242) and a VM as nixmox made them (243: no cloud-init drive, unset balloon, no iothread,
+# serial display) through the API, not with quarry; write their data with quarry adopt; the import
 # plan changes nothing; apply with a failed fill: the next plan refuses the noise update when the
 # fill is lost and fills first when it is there; no guest restarts and no live value changes;
 # plan again: no change; a memory change is one in-place update; a wrong node is refused; an
-# unmatched key makes quarry adopt exit 3. Both guests go at the end.
+# unmatched key makes quarry adopt exit 3. The guests go at the end.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -72,14 +73,16 @@ plan() {
         }
         $data/lxc.nix
         $data/vm.nix
+        $data/bare.nix
         { $1 }
       ];
     }"
 }
 
-# A failed earlier run can leave 241 and 242 behind; the testbed's VMIDs 241-242 belong to this test.
+# A failed earlier run can leave the guests behind; the testbed's VMIDs 241-243 belong to this test.
 remove lxc 241
 remove qemu 242
+remove qemu 243
 api -X DELETE "$N/storage/local/content/local:vztmpl%2Fquarry-e2e-adopt.tar.xz" >/dev/null 2>&1 || true
 
 echo "== 1. make the guests without quarry"
@@ -97,24 +100,35 @@ post qemu -d vmid=242 -d name=e2e-adopt-vm -d cores=1 -d memory=512 -d machine=q
   --data-urlencode ipconfig0=ip=10.99.0.72/24,gw=10.99.0.1 \
   --data-urlencode net0=virtio=02:00:00:00:02:42,bridge=vmbr1 -d serial0=socket -d ostype=l26 \
   -d agent=0 -d onboot=1 -d tags=quarry-e2e --data-urlencode startup=order=0
+post qemu -d vmid=243 -d name=e2e-adopt-bare -d cores=1 -d memory=512 -d machine=q35 -d bios=ovmf \
+  --data-urlencode efidisk0=local:1,efitype=4m,pre-enrolled-keys=0 -d scsihw=virtio-scsi-single \
+  --data-urlencode scsi0=local:4,discard=on,ssd=1 -d cpu=host -d vga=serial0 \
+  --data-urlencode net0=virtio=02:00:00:00:02:43,bridge=vmbr1 -d serial0=socket -d ostype=l26 \
+  -d agent=1 -d onboot=0 -d tags=quarry-e2e
 api -X DELETE "$N/storage/local/content/local:vztmpl%2Fquarry-e2e-adopt.tar.xz" >/dev/null
 
 echo "== 2. quarry adopt lists what it cannot express and exits 3"
 expect 3 "$quarry" adopt quarry-pve-1/242 >"$data/vm.nix"
-grep -q "^#   balloon: unset" "$data/vm.nix" && grep -q "^#   cpu: unset" "$data/vm.nix" ||
-  { echo "FAIL: no unmatched balloon and cpu:"; head -8 "$data/vm.nix"; exit 1; }
+grep -q "^#   cpu: unset" "$data/vm.nix" ||
+  { echo "FAIL: no unmatched cpu:"; head -8 "$data/vm.nix"; exit 1; }
 echo "== 3. the guest is made to match first; then quarry adopt writes the data of both"
 api -X PUT "$N/qemu/242/config" -d cpu=kvm64 -d balloon=0 >/dev/null
 post qemu/242/status/start
+post qemu/243/status/start
 "$quarry" adopt quarry-pve-1/241 >"$data/lxc.nix"
 "$quarry" adopt quarry-pve-1/242 >"$data/vm.nix"
-cat "$data/lxc.nix" "$data/vm.nix"
+"$quarry" adopt quarry-pve-1/243 >"$data/bare.nix"
+cat "$data/lxc.nix" "$data/vm.nix" "$data/bare.nix"
 grep -q "order = 30;" "$data/lxc.nix" && grep -q "order = 0;" "$data/vm.nix" ||
   { echo "FAIL: no startup order in the adopted data"; exit 1; }
+for want in "balloonMiB = null;" "cloudInit = false;" 'vga = "serial0";' "iothread = false;"; do
+  grep -qF "$want" "$data/bare.nix" || { echo "FAIL: no '$want' in the data of 243"; exit 1; }
+done
 # live: a guest's config without the keys Proxmox changes by itself.
 live() { api "$N/$1/config" | jq -S '.data | del(.digest, .meta, .vmgenid, .smbios1)'; }
 live lxc/241 >"$data/lxc-before.json"
 live qemu/242 >"$data/vm-before.json"
+live qemu/243 >"$data/bare-before.json"
 
 echo "== 4. an import that also changes the guest is refused, with the attribute"
 (
@@ -140,12 +154,13 @@ out=$(plan "" 2>&1) && rc=0 || rc=$?
 echo "$out" | grep -E "^Plan:|refusing" || true
 [[ $rc == 2 ]] || { echo "FAIL: plan exited $rc, want 2"; tail -20 <<<"$out"; exit 1; }
 # quarry plans again with bpg's written-out defaults held; the saved plan is the last one.
-grep "^Plan:" <<<"$out" | tail -1 | grep -q "Plan: 2 to import, 0 to add, 0 to change, 0 to destroy" ||
+grep "^Plan:" <<<"$out" | tail -1 | grep -q "Plan: 3 to import, 0 to add, 0 to change, 0 to destroy" ||
   { echo "FAIL: not an import-only plan"; exit 1; }
 # run KIND/VMID: the guest's process and how long it runs; a restart changes both.
 run() { api "$N/$1/status/current" | jq -r '.data | "\(.pid) \(.uptime)"'; }
 lxc_run=$(run lxc/241)
 vm_run=$(run qemu/242)
+bare_run=$(run qemu/243)
 echo "== 6a. an apply whose fill fails keeps fill.json"
 cp "$QUARRY_DIR/fill.json" "$data/fill.json"
 echo x >"$QUARRY_DIR/fill.json"
@@ -160,14 +175,14 @@ cp "$data/fill.json" "$QUARRY_DIR/fill.json"
 expect 0 plan ""
 [[ ! -e $QUARRY_DIR/fill.json ]] || { echo "FAIL: fill.json is still there"; exit 1; }
 echo "== 6d. the import did not restart a guest"
-for g in "lxc/241 $lxc_run" "qemu/242 $vm_run"; do
+for g in "lxc/241 $lxc_run" "qemu/242 $vm_run" "qemu/243 $bare_run"; do
   read -r path pid up <<<"$g"
   read -r pid2 up2 <<<"$(run "$path")"
   [[ $pid2 == "$pid" && $up2 -ge $up ]] ||
     { echo "FAIL: the apply restarted $path (pid $pid -> $pid2, uptime $up -> $up2)"; exit 1; }
 done
 echo "== 7. the apply kept every live value"
-for g in lxc/241:lxc qemu/242:vm; do
+for g in lxc/241:lxc qemu/242:vm qemu/243:bare; do
   live "${g%%:*}" >"$data/${g##*:}-after.json"
   diff "$data/${g##*:}-before.json" "$data/${g##*:}-after.json" || { echo "FAIL: the apply changed ${g%%:*}"; exit 1; }
 done
@@ -184,5 +199,6 @@ expect 0 plan "quarry.guests.e2e-adopt-lxc.memoryMiB = lib.mkForce 1024;"
 echo "== 10. clean up (the guests are not retired through quarry: the test made them)"
 remove lxc 241
 remove qemu 242
+remove qemu 243
 rm -rf "$QUARRY_DIR" "$data"
 echo "e2e adopt: ok"

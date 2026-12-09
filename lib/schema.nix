@@ -62,6 +62,11 @@ let
       default = false;
       description = "VM only: show the disk as an SSD (not on virtio).";
     };
+    iothread = mkOption {
+      type = types.bool;
+      default = true;
+      description = "VM only: give the disk its own IO thread. QEMU has none for sata.";
+    };
   };
 
   # Settings every node interface has; null leaves them unset.
@@ -413,8 +418,12 @@ let
         description = "Fixed MAC address; null lets Proxmox pick one.";
       };
       ip = mkOption {
-        type = ipType;
-        description = ''"dhcp" or an IPv4 address with a prefix, such as 10.0.0.5/24.'';
+        type = types.nullOr ipType;
+        default = null;
+        description = ''
+          "dhcp" or an IPv4 address with a prefix, such as 10.0.0.5/24. Needed for a container and a
+          VM with cloud-init; null for a VM without, which sets its own address.
+        '';
       };
       gateway = mkOption {
         type = types.nullOr types.str;
@@ -492,258 +501,312 @@ let
     };
   };
 
-  guest = types.submodule {
-    options = {
-      kind = mkOption {
-        type = types.enum [
-          "lxc"
-          "vm"
-        ];
-        description = "Guest type: a container or a QEMU virtual machine.";
-      };
-      node = mkOption {
-        type = types.str;
-        description = "The node that runs the guest; must be in quarry.nodes.";
-      };
-      vmid = mkOption {
-        type = types.ints.between 100 999999999;
-        description = "Proxmox VMID, unique in the cluster.";
-      };
-      cores = mkOption {
-        type = types.ints.positive;
-        default = 1;
-        description = "CPU cores.";
-      };
-      cpuType = mkOption {
-        type = types.nullOr types.str;
-        default = null;
-        example = "host";
-        description = "VM only: the QEMU CPU type; `host` passes the node's CPU through for nested KVM. Null: the Proxmox default.";
-      };
-      guestAgent = mkOption {
-        type = types.bool;
-        default = true;
-        description = ''
-          VM only: the image runs qemu-guest-agent. Set false for an image without it, or the apply
-          waits for the agent until it times out.
-        '';
-      };
-      memoryMiB = mkOption {
-        type = types.ints.positive;
-        default = 512;
-        description = "Memory in MiB.";
-      };
-      swapMiB = mkOption {
-        type = types.ints.unsigned;
-        default = 0;
-        description = "Swap in MiB (lxc only).";
-      };
-      rootfs = {
-        storage = mkOption {
+  guest = types.submodule (
+    { config, ... }:
+    {
+      options = {
+        origin = mkOption {
+          type = types.enum [
+            "quarry"
+            "adopted"
+          ];
+          default = "quarry";
+          description = ''
+            Who made the guest. `quarry`: quarry creates it from `image`. `adopted`: it exists already
+            (made by hand or by another tool): quarry imports it and its pool, firewall, HA and
+            replication objects instead of creating them, with no seed image. Each of these must
+            exist as the data says. `quarry adopt` writes such data from the live guest.
+          '';
+        };
+        kind = mkOption {
+          type = types.enum [
+            "lxc"
+            "vm"
+          ];
+          description = "Guest type: a container or a QEMU virtual machine.";
+        };
+        node = mkOption {
           type = types.str;
-          description = "Proxmox storage ID for the root file system.";
+          description = "The node that runs the guest; must be in quarry.nodes.";
         };
-        sizeGiB = mkOption {
+        vmid = mkOption {
+          type = types.ints.between 100 999999999;
+          description = "Proxmox VMID, unique in the cluster.";
+        };
+        cores = mkOption {
           type = types.ints.positive;
-          description = "Root file system size in GiB. For a VM, at least the seed image's virtual size.";
+          default = 1;
+          description = "CPU cores.";
         };
-      }
-      // diskOptions;
-      nics = mkOption {
-        type = types.listOf nic;
-        default = [ ];
-        description = "Network interfaces, in order.";
-      };
-      mounts = mkOption {
-        type = types.attrsOf (
-          types.submodule {
-            options = diskOptions // {
-              storage = mkOption {
-                type = types.str;
-                description = "Proxmox storage ID for a new volume.";
+        cpuType = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          example = "host";
+          description = "VM only: the QEMU CPU type; `host` passes the node's CPU through for nested KVM. Null: the Proxmox default.";
+        };
+        guestAgent = mkOption {
+          type = types.bool;
+          default = true;
+          description = ''
+            VM only: the image runs qemu-guest-agent. Set false for an image without it, or the apply
+            waits for the agent until it times out.
+          '';
+        };
+        memoryMiB = mkOption {
+          type = types.ints.positive;
+          default = 512;
+          description = "Memory in MiB.";
+        };
+        balloonMiB = mkOption {
+          type = types.nullOr types.ints.unsigned;
+          default = 0;
+          description = ''
+            VM only: the least memory the balloon device leaves the guest. 0: no balloon device.
+            null: quarry leaves the balloon as Proxmox has it (an adopted VM with an unset balloon).
+            The provider writes the state's value with each memory change; see docs/known-issues.md.
+          '';
+        };
+        swapMiB = mkOption {
+          type = types.ints.unsigned;
+          default = 0;
+          description = "Swap in MiB (lxc only).";
+        };
+        rootfs = {
+          storage = mkOption {
+            type = types.str;
+            description = "Proxmox storage ID for the root file system.";
+          };
+          sizeGiB = mkOption {
+            type = types.ints.positive;
+            description = "Root file system size in GiB. For a VM, at least the seed image's virtual size.";
+          };
+        }
+        // diskOptions;
+        nics = mkOption {
+          type = types.listOf nic;
+          default = [ ];
+          description = "Network interfaces, in order.";
+        };
+        mounts = mkOption {
+          type = types.attrsOf (
+            types.submodule {
+              options = diskOptions // {
+                storage = mkOption {
+                  type = types.str;
+                  description = "Proxmox storage ID for a new volume.";
+                };
+                sizeGiB = mkOption {
+                  type = types.ints.positive;
+                  description = "Volume size in GiB.";
+                };
+                backup = mkOption {
+                  type = types.bool;
+                  default = true;
+                  description = "Include the volume in backups.";
+                };
+                slot = mkOption {
+                  type = types.nullOr (types.ints.between 1 30);
+                  default = null;
+                  description = ''
+                    VM only: the disk number on its bus (1 is scsi1; rootfs is 0). Needed when a VM has
+                    more than one mount, so that a new mount never takes another's number; one mount
+                    alone is slot 1. The bus limits it: sata 0-5, virtio 0-15, scsi 0-30.
+                  '';
+                };
               };
-              sizeGiB = mkOption {
-                type = types.ints.positive;
-                description = "Volume size in GiB.";
+            }
+          );
+          default = { };
+          description = ''
+            Data volumes by absolute path inside the guest. A container mounts them itself. A VM gets
+            one more disk each, <bus><slot>; its NixOS config mounts them, for example by
+            /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1, or by serial on virtio:
+            /dev/disk/by-id/virtio-<serial>.
+          '';
+        };
+        image = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = ''
+            The seed image, used only to create the guest: a NixOS proxmox-lxc tarball for a
+            container, a qcow2 disk image for a VM (see quarry.nixosModules.proxmox-vm). Needed
+            unless origin is `adopted`.
+          '';
+        };
+        adopt = mkOption {
+          type = types.nullOr types.bool;
+          default = null;
+          description = "Deprecated: use origin. true is origin = \"adopted\", false origin = \"quarry\".";
+        };
+        imageStorage = mkOption {
+          type = types.str;
+          default = "local";
+          description = "Storage for the uploaded seed image (needs vztmpl content for lxc, import for vm).";
+        };
+        sshKeys = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          description = "Public keys for root (a VM: for cloudInitUser), written at creation.";
+        };
+        cloudInit = mkOption {
+          type = types.bool;
+          default = true;
+          description = ''
+            VM only: give the VM a cloud-init drive that sets its name, addresses and sshKeys. false
+            (an adopted VM without the drive): no drive, and the NICs have no ip.
+          '';
+        };
+        vga = mkOption {
+          type = types.nullOr (
+            types.enum [
+              "std"
+              "serial0"
+              "serial1"
+              "serial2"
+              "serial3"
+              "virtio"
+              "qxl"
+              "none"
+            ]
+          );
+          default = null;
+          example = "serial0";
+          description = "VM only: the display; serial0 shows the serial console. null: Proxmox's (std).";
+        };
+        cloudInitUser = mkOption {
+          type = types.str;
+          default = "root";
+          description = "VM only: the user cloud-init gives sshKeys, for example debian for a Debian cloud image.";
+        };
+        unprivileged = mkOption {
+          type = types.bool;
+          default = true;
+          description = "Run as an unprivileged container (lxc only).";
+        };
+        started = mkOption {
+          type = types.bool;
+          default = true;
+          description = "Keep the guest running.";
+        };
+        startOnBoot = mkOption {
+          type = types.bool;
+          default = true;
+          description = "Start the guest when its node boots.";
+        };
+        startup = mkOption {
+          type = types.nullOr (
+            types.submodule {
+              options = {
+                order = mkOption {
+                  type = types.ints.unsigned;
+                  description = "Boot order: the node starts lower orders first and stops them last.";
+                };
+                up = mkOption {
+                  type = types.nullOr types.ints.unsigned;
+                  default = null;
+                  description = "Seconds the node waits after this guest starts before it starts the next.";
+                };
+                down = mkOption {
+                  type = types.nullOr types.ints.unsigned;
+                  default = null;
+                  description = "Seconds the node waits for this guest to shut down before it stops it.";
+                };
               };
-              backup = mkOption {
-                type = types.bool;
-                default = true;
-                description = "Include the volume in backups.";
+            }
+          );
+          default = null;
+          description = "The guest's place in the node's boot order (Proxmox startup); null: no order.";
+        };
+        tags = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          description = "Proxmox tags.";
+        };
+        pool = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = "A pool from quarry.access.pools that the guest is in.";
+        };
+        firewall = mkOption {
+          type = types.nullOr (
+            types.submodule {
+              options = {
+                inputPolicy = mkOption {
+                  type = policy;
+                  default = "DROP";
+                  description = "What happens to incoming traffic no rule matches.";
+                };
+                outputPolicy = mkOption {
+                  type = policy;
+                  default = "ACCEPT";
+                  description = "What happens to outgoing traffic no rule matches.";
+                };
+                rules = mkOption {
+                  type = types.listOf firewallRule;
+                  default = [ ];
+                  description = "Rules, first match wins.";
+                };
               };
-              slot = mkOption {
-                type = types.nullOr (types.ints.between 1 30);
-                default = null;
-                description = ''
-                  VM only: the disk number on its bus (1 is scsi1; rootfs is 0). Needed when a VM has
-                  more than one mount, so that a new mount never takes another's number; one mount
-                  alone is slot 1. The bus limits it: sata 0-5, virtio 0-15, scsi 0-30.
-                '';
+            }
+          );
+          default = null;
+          description = "The guest's own firewall; it works only while the cluster firewall is on.";
+        };
+        replicateTo = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          description = "Nodes that get a ZFS copy of every disk of the guest, one replication job each.";
+        };
+        replicationSchedule = mkOption {
+          type = types.str;
+          default = "*/15";
+          description = "When the replication jobs run (Proxmox calendar event).";
+        };
+        ha = mkOption {
+          type = types.nullOr (
+            types.submodule {
+              options = {
+                state = mkOption {
+                  type = types.enum [
+                    "started"
+                    "stopped"
+                    "disabled"
+                    "ignored"
+                  ];
+                  default = "started";
+                  description = "The state the HA manager keeps the guest in.";
+                };
+                nodes = mkOption {
+                  type = types.attrsOf types.int;
+                  default = { };
+                  description = "Nodes the guest prefers, with a priority each (higher first). Empty: any node.";
+                };
+                strict = mkOption {
+                  type = types.bool;
+                  default = false;
+                  description = "Run the guest only on the nodes in `nodes`.";
+                };
               };
-            };
-          }
-        );
-        default = { };
-        description = ''
-          Data volumes by absolute path inside the guest. A container mounts them itself. A VM gets
-          one more disk each, <bus><slot>; its NixOS config mounts them, for example by
-          /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1, or by serial on virtio:
-          /dev/disk/by-id/virtio-<serial>.
-        '';
+            }
+          );
+          default = null;
+          description = ''
+            Put the guest under the HA manager. Proxmox then owns where it runs: `node` is only where
+            it is created, and `ha.nodes` says where it should run.
+          '';
+        };
       };
-      image = mkOption {
-        type = types.nullOr types.str;
-        default = null;
-        description = ''
-          The seed image, used only to create the guest: a NixOS proxmox-lxc tarball for a
-          container, a qcow2 disk image for a VM (see quarry.nixosModules.proxmox-vm). Needed
-          unless `adopt` is set.
-        '';
-      };
-      adopt = mkOption {
-        type = types.bool;
-        default = false;
-        description = ''
-          The guest exists already (made by hand or by another tool): quarry imports it and its
-          pool, firewall, HA and replication objects instead of creating them, with no seed
-          image. Each of these must exist as the data says. `quarry adopt` writes such data
-          from the live guest.
-        '';
-      };
-      imageStorage = mkOption {
-        type = types.str;
-        default = "local";
-        description = "Storage for the uploaded seed image (needs vztmpl content for lxc, import for vm).";
-      };
-      sshKeys = mkOption {
-        type = types.listOf types.str;
-        default = [ ];
-        description = "Public keys for root (a VM: for cloudInitUser), written at creation.";
-      };
-      cloudInitUser = mkOption {
-        type = types.str;
-        default = "root";
-        description = "VM only: the user cloud-init gives sshKeys, for example debian for a Debian cloud image.";
-      };
-      unprivileged = mkOption {
-        type = types.bool;
-        default = true;
-        description = "Run as an unprivileged container (lxc only).";
-      };
-      started = mkOption {
-        type = types.bool;
-        default = true;
-        description = "Keep the guest running.";
-      };
-      startOnBoot = mkOption {
-        type = types.bool;
-        default = true;
-        description = "Start the guest when its node boots.";
-      };
-      startup = mkOption {
-        type = types.nullOr (
-          types.submodule {
-            options = {
-              order = mkOption {
-                type = types.ints.unsigned;
-                description = "Boot order: the node starts lower orders first and stops them last.";
-              };
-              up = mkOption {
-                type = types.nullOr types.ints.unsigned;
-                default = null;
-                description = "Seconds the node waits after this guest starts before it starts the next.";
-              };
-              down = mkOption {
-                type = types.nullOr types.ints.unsigned;
-                default = null;
-                description = "Seconds the node waits for this guest to shut down before it stops it.";
-              };
-            };
-          }
-        );
-        default = null;
-        description = "The guest's place in the node's boot order (Proxmox startup); null: no order.";
-      };
-      tags = mkOption {
-        type = types.listOf types.str;
-        default = [ ];
-        description = "Proxmox tags.";
-      };
-      pool = mkOption {
-        type = types.nullOr types.str;
-        default = null;
-        description = "A pool from quarry.access.pools that the guest is in.";
-      };
-      firewall = mkOption {
-        type = types.nullOr (
-          types.submodule {
-            options = {
-              inputPolicy = mkOption {
-                type = policy;
-                default = "DROP";
-                description = "What happens to incoming traffic no rule matches.";
-              };
-              outputPolicy = mkOption {
-                type = policy;
-                default = "ACCEPT";
-                description = "What happens to outgoing traffic no rule matches.";
-              };
-              rules = mkOption {
-                type = types.listOf firewallRule;
-                default = [ ];
-                description = "Rules, first match wins.";
-              };
-            };
-          }
-        );
-        default = null;
-        description = "The guest's own firewall; it works only while the cluster firewall is on.";
-      };
-      replicateTo = mkOption {
-        type = types.listOf types.str;
-        default = [ ];
-        description = "Nodes that get a ZFS copy of every disk of the guest, one replication job each.";
-      };
-      replicationSchedule = mkOption {
-        type = types.str;
-        default = "*/15";
-        description = "When the replication jobs run (Proxmox calendar event).";
-      };
-      ha = mkOption {
-        type = types.nullOr (
-          types.submodule {
-            options = {
-              state = mkOption {
-                type = types.enum [
-                  "started"
-                  "stopped"
-                  "disabled"
-                  "ignored"
-                ];
-                default = "started";
-                description = "The state the HA manager keeps the guest in.";
-              };
-              nodes = mkOption {
-                type = types.attrsOf types.int;
-                default = { };
-                description = "Nodes the guest prefers, with a priority each (higher first). Empty: any node.";
-              };
-              strict = mkOption {
-                type = types.bool;
-                default = false;
-                description = "Run the guest only on the nodes in `nodes`.";
-              };
-            };
-          }
-        );
-        default = null;
-        description = ''
-          Put the guest under the HA manager. Proxmox then owns where it runs: `node` is only where
-          it is created, and `ha.nodes` says where it should run.
-        '';
-      };
-    };
-  };
+      # shortcut: adopt stays one release for data written before origin; remove it after that.
+      config.origin = lib.mkIf (config.adopt != null) (
+        lib.mkDefault (
+          let
+            origin = if config.adopt then "adopted" else "quarry";
+          in
+          lib.warn "quarry: guest option adopt is deprecated; use origin = \"${origin}\"" origin
+        )
+      );
+    }
+  );
 in
 {
   options.quarry = {

@@ -1,4 +1,4 @@
-# expect: is not of type `"dhcp" or an IPv4 address with a prefix
+# expect: "dhcp" or an IPv4 address with a prefix'. TypeError
 {
   quarry = {
     nodes.pve-1 = { };

@@ -502,11 +502,15 @@ type guestValues struct {
 		Type  *string `json:"type"`
 	} `json:"cpu"`
 	Memory struct {
-		Swap *int `json:"swap"`
+		Swap     *int `json:"swap"`
+		Floating *int `json:"floating"`
 	} `json:"memory"`
 	Agent struct {
 		Enabled *bool `json:"enabled"`
 	} `json:"agent"`
+	Lifecycle struct {
+		IgnoreChanges []string `json:"ignore_changes"`
+	} `json:"lifecycle"`
 }
 
 // unreadKeys compares the live config keys that bpg reads as its default when they are unset with
@@ -535,7 +539,14 @@ func unreadKeys(typ string, live map[string]string, data guestValues) []string {
 		cpuType = *data.CPU.Type
 	}
 	check("cpu", props(live["cpu"], "cputype")["cputype"], cpuType)
-	check("balloon", live["balloon"], "0")
+	// balloonMiB = null: the data leaves the balloon as Proxmox has it (ownBalloon in lib/tofu.nix).
+	if !slices.Contains(data.Lifecycle.IgnoreChanges, "memory[0].floating") {
+		balloon := "0" // what bpg writes for a null floating
+		if data.Memory.Floating != nil {
+			balloon = strconv.Itoa(*data.Memory.Floating)
+		}
+		check("balloon", live["balloon"], balloon)
+	}
 	check("agent", props(live["agent"], "enabled")["enabled"], map[bool]string{true: "1", false: "0"}[data.Agent.Enabled != nil && *data.Agent.Enabled])
 	return diffs
 }

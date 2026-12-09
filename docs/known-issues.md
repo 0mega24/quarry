@@ -36,7 +36,11 @@ refresh; quarry has no console option, so an adopted container keeps its console
 (`ignore_changes`). bpg reads an unset VM `cpu` as qemu64, an unset `balloon` as 0, an unset
 container `cores` and `swap` as 0, but Proxmox runs kvm64, balloons, gives all cores and 512 MiB
 swap. The import plan cannot show these, so quarry plan reads them through the API first and
-refuses an unset one (`unreadKeys`); quarry adopt lists them as unmatched.
+refuses an unset one (`unreadKeys`); quarry adopt lists them as unmatched. The balloon is the
+exception: `balloonMiB = null` keeps `memory[0].floating` in `ignore_changes`, so an unset balloon
+adopts with no change. But bpg sends the whole memory block on a memory change, with floating 0
+from the state: that writes `balloon=0` and turns ballooning off. To keep it, set `balloonMiB` to
+the new `memoryMiB` in the same change (Proxmox's unset balloon is the same as one at full memory).
 
 ## Node settings stay when removed from the data
 Destroying `proxmox_virtual_environment_dns`, `_time`, `_hosts` or `proxmox_apt_*` only drops it

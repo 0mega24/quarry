@@ -38,7 +38,7 @@ type liveData struct {
 }
 
 // Adopt reads the guest at target (NODE/VMID) through the API, read only, and writes its data with
-// adopt = true to out. name is the guest's name in the data; empty: its host name. It returns the
+// origin = "adopted" to out. name is the guest's name in the data; empty: its host name. It returns the
 // live keys the data cannot express, which the file also lists at the top.
 func Adopt(ctx context.Context, target, name string, out io.Writer) ([]string, error) {
 	node, id, _ := strings.Cut(target, "/")
@@ -231,7 +231,7 @@ func adoptData(g liveData) (string, []string) {
 	w := &a.w
 	kind := map[string]string{"lxc": "lxc", "qemu": "vm"}[g.Type]
 	w.open(fmt.Sprintf("quarry.guests.%s = {", nixKey(g.Name)))
-	w.set("adopt", "true")
+	w.set("origin", nixStr("adopted"))
 	w.set("kind", nixStr(kind))
 	w.set("node", nixStr(g.Node))
 	w.set("vmid", strconv.Itoa(g.VMID))
@@ -416,9 +416,12 @@ func (a *adopter) vm(name string) {
 	if v, ok := a.take("numa"); ok && v != "0" {
 		a.miss("numa: %s", v)
 	}
-	// The provider writes balloon=0 and reads an unset one as 0.
-	if v, _ := a.take("balloon"); v != "0" {
-		a.miss("balloon: %s; quarry sets balloon=0", orUnsetNote(v, "Proxmox balloons the memory"))
+	// 0 is quarry's default; null leaves an unset balloon as Proxmox has it.
+	switch v, ok := a.take("balloon"); {
+	case !ok:
+		w.set("balloonMiB", "null")
+	case v != "0":
+		w.set("balloonMiB", v)
 	}
 	// The provider writes qemu64 when no type is set, and reads an unset type as qemu64.
 	if cpu, ok := a.take("cpu"); ok {
@@ -439,6 +442,18 @@ func (a *adopter) vm(name string) {
 	if u, ok := a.take("ciuser"); ok && u != "root" {
 		w.set("cloudInitUser", nixStr(u))
 	}
+	cloudInit := a.cloudInitDrive()
+	if cloudInit == "" {
+		w.set("cloudInit", "false")
+	}
+	if v, ok := a.take("vga"); ok {
+		p := a.opts("vga", v, "type")
+		if !slices.Contains(vgaTypes, p["type"]) {
+			a.miss("vga: %s; quarry has %s", v, strings.Join(vgaTypes, ", "))
+		} else {
+			w.set("vga", nixStr(p["type"]))
+		}
+	}
 	a.fixed("machine", "q35")
 	a.fixed("bios", "ovmf")
 	a.fixed("scsihw", "virtio-scsi-single")
@@ -447,7 +462,7 @@ func (a *adopter) vm(name string) {
 
 	// Disks: the root is slot 0 of its bus, the others are mounts; the cloud-init drive is apart.
 	var root map[string]string
-	var rootKey, cloudInit string
+	var rootKey string
 	type mount struct {
 		key, bus string
 		slot     int
@@ -460,8 +475,7 @@ func (a *adopter) vm(name string) {
 			continue
 		}
 		v, _ := a.take(k)
-		if strings.Contains(v, "cloudinit") {
-			cloudInit = k
+		if k == cloudInit {
 			if s, _, _ := strings.Cut(v, ":"); s != storageOf(a.cfg) {
 				a.miss("%s: cloud-init drive on %s; quarry puts it on the root disk's storage", k, s)
 			}
@@ -475,8 +489,8 @@ func (a *adopter) vm(name string) {
 		if p["discard"] != "on" {
 			a.miss("%s.discard: %s; quarry sets on", k, orUnset(p["discard"]))
 		}
-		if (p["iothread"] == "1") != (m[1] != "sata") {
-			a.miss("%s.iothread: %s; quarry sets it on all buses but sata", k, orUnset(p["iothread"]))
+		if p["iothread"] == "1" && m[1] == "sata" {
+			a.miss("%s.iothread: 1; QEMU has no iothread for sata", k)
 		}
 		slot, _ := strconv.Atoi(m[2])
 		if slot == 0 && root == nil {
@@ -488,9 +502,7 @@ func (a *adopter) vm(name string) {
 		}
 		mounts = append(mounts, mount{k, m[1], slot, p})
 	}
-	if cloudInit == "" {
-		a.miss("cloud-init drive: none; quarry adds one")
-	} else if cloudInit != "ide2" {
+	if cloudInit != "" && cloudInit != "ide2" {
 		a.miss("%s: the cloud-init drive; quarry expects it on ide2", cloudInit)
 	}
 	if root == nil {
@@ -502,10 +514,14 @@ func (a *adopter) vm(name string) {
 		if bus != "scsi" {
 			w.set("bus", nixStr(bus))
 		}
-		a.diskOptions(root)
+		a.diskOptions(root, bus)
 	})
 	if efi, _ := a.take("efidisk0"); efi != "" {
-		p := a.opts("efidisk0", efi, "volume", "efitype", "size")
+		p := a.opts("efidisk0", efi, "volume", "efitype", "size", "pre-enrolled-keys")
+		// The provider writes pre-enrolled-keys=0 and reads an unset one as 0.
+		if k := p["pre-enrolled-keys"]; k != "" && k != "0" {
+			a.miss("efidisk0.pre-enrolled-keys: %s; quarry sets 0", k)
+		}
 		if s, _, _ := strings.Cut(p["volume"], ":"); s != storageOf(a.cfg) || p["efitype"] != "4m" {
 			a.miss("efidisk0: %s; quarry puts a 4m EFI disk on the root disk's storage", efi)
 		}
@@ -531,7 +547,7 @@ func (a *adopter) vm(name string) {
 				w.set("bus", nixStr(m.bus))
 			}
 			w.set("slot", strconv.Itoa(m.slot))
-			a.diskOptions(m.p)
+			a.diskOptions(m.p, m.bus)
 			if m.p["backup"] == "0" {
 				w.set("backup", "false")
 			}
@@ -547,13 +563,31 @@ func (a *adopter) vm(name string) {
 		if p["virtio"] == "" {
 			a.miss("%s: %s; quarry uses the virtio model", k, v)
 		}
+		nic := map[string]string{"bridge": p["bridge"], "mac": p["virtio"], "mtu": p["mtu"]}
 		ipk := "ipconfig" + strings.TrimPrefix(k, "net")
-		ipv, _ := a.take(ipk)
-		ip := a.opts(ipk, ipv, "", "ip", "gw")
-		nics = append(nics, map[string]string{"bridge": p["bridge"], "mac": p["virtio"],
-			"ip": a.nicIP(ipk, ip["ip"]), "gateway": ip["gw"], "mtu": p["mtu"]})
+		ipv, ok := a.take(ipk)
+		if cloudInit != "" {
+			ip := a.opts(ipk, ipv, "", "ip", "gw")
+			nic["ip"], nic["gateway"] = a.nicIP(ipk, ip["ip"]), ip["gw"]
+		} else if ok {
+			a.miss("%s: %s; quarry writes no ipconfig without a cloud-init drive", ipk, ipv)
+		}
+		nics = append(nics, nic)
 	}
 	a.nics(nics)
+}
+
+// The display types quarry has (lib/schema.nix vga).
+var vgaTypes = []string{"std", "serial0", "serial1", "serial2", "serial3", "virtio", "qxl", "none"}
+
+// cloudInitDrive is the key of the VM's cloud-init drive; empty: it has none.
+func (a *adopter) cloudInitDrive() string {
+	for _, k := range slices.Sorted(maps.Keys(a.cfg)) {
+		if diskKey.MatchString(k) && strings.Contains(a.cfg[k], "cloudinit") {
+			return k
+		}
+	}
+	return ""
 }
 
 // startup writes the boot order; Proxmox stores only the parts that are set.
@@ -570,13 +604,6 @@ func (a *adopter) startup(s string) {
 		}
 	}
 	a.w.close("};")
-}
-
-func orUnsetNote(v, note string) string {
-	if v == "" {
-		return "unset (" + note + ")"
-	}
-	return v
 }
 
 // storageOf is the storage of the VM's root disk, or the container's rootfs.
@@ -611,7 +638,7 @@ func (a *adopter) volume(what, volume, size string) {
 }
 
 // diskOptions writes the VM disk options quarry has.
-func (a *adopter) diskOptions(p map[string]string) {
+func (a *adopter) diskOptions(p map[string]string, bus string) {
 	w := &a.w
 	if p["serial"] != "" {
 		w.set("serial", nixStr(p["serial"]))
@@ -624,6 +651,9 @@ func (a *adopter) diskOptions(p map[string]string) {
 	}
 	if p["ssd"] == "1" {
 		w.set("ssd", "true")
+	}
+	if p["iothread"] != "1" && bus != "sata" {
+		w.set("iothread", "false")
 	}
 }
 
