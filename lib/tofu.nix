@@ -106,6 +106,17 @@ let
 
   nonNull = lib.filterAttrs (_: v: v != null);
 
+  # The provider reads an unset part as -1, its default, so an unset part is left out.
+  startup =
+    g:
+    lib.optionalAttrs (g.startup != null) {
+      startup = nonNull {
+        inherit (g.startup) order;
+        up_delay = g.startup.up;
+        down_delay = g.startup.down;
+      };
+    };
+
   # OpenTofu resource names take letters, digits, - and _ only.
   resourceName = lib.replaceStrings [ "." "/" "@" ] [ "_" "_" "_" ];
 
@@ -356,6 +367,7 @@ let
         type = "nixos";
       };
     }
+    // startup g
     // sdnDeps g;
 
   # A QEMU VM booted from the seed image with UEFI. Proxmox cloud-init sets the name, the
@@ -422,6 +434,7 @@ let
     }
     # Proxmox boots scsi0 when nothing else is named.
     // lib.optionalAttrs (g.rootfs.bus != "scsi") { boot_order = [ (diskInterface 0 g.rootfs) ]; }
+    // startup g
     // sdnDeps g;
 
   withHa = lib.filterAttrs (_: g: g.ha != null) cfg.guests;

@@ -235,3 +235,35 @@ func TestAdoptMountBackup(t *testing.T) {
 		t.Errorf("mount with backup=1 has a backup line:\n%s", logs)
 	}
 }
+
+// Proxmox leaves out the parts of startup that are unset; quarry writes only the parts given.
+func TestAdoptStartup(t *testing.T) {
+	for live, want := range map[string]string{
+		"order=30,up=10,down=15": "startup = {\n      order = 30;\n      up = 10;\n      down = 15;\n    };",
+		"order=0":                "startup = {\n      order = 0;\n    };",
+		"order=1,up=0":           "startup = {\n      order = 1;\n      up = 0;\n    };",
+	} {
+		g := testbedContainer()
+		g.Config["startup"] = live
+		nix, unmatched := adoptData(g)
+		if !strings.Contains(nix, want) {
+			t.Errorf("startup %s: adoptData() =\n%s\nwant it to contain\n%s", live, nix, want)
+		}
+		if unmatched != nil {
+			t.Errorf("startup %s: unmatched = %q, want none", live, unmatched)
+		}
+	}
+}
+
+// quarry needs an order to write a startup block.
+func TestAdoptStartupNoOrder(t *testing.T) {
+	g := testbedVM()
+	g.Config["startup"] = "up=10"
+	nix, unmatched := adoptData(g)
+	if want := []string{"startup: up=10; quarry needs an order"}; !slices.Equal(unmatched, want) {
+		t.Errorf("unmatched = %q, want %q", unmatched, want)
+	}
+	if strings.Contains(nix, "startup = {") {
+		t.Errorf("adoptData() writes a startup block without an order:\n%s", nix)
+	}
+}

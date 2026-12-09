@@ -11,9 +11,9 @@ quarry adopt pve-1/241 web-01 > hosts/web-01/proxmox.nix   # another name than t
 ```
 
 `quarry adopt NODE/VMID [NAME]` reads the guest through the Proxmox API. It only reads. It prints
-the guest's data as a Nix module with `adopt = true`: cores, memory, disks, NICs, tags, pool,
-firewall, HA and replication. Because the data comes from the live guest, the data and the guest
-agree.
+the guest's data as a Nix module with `adopt = true`: cores, memory, disks, NICs, tags, boot order
+(`startup`), pool, firewall, HA and replication. Because the data comes from the live guest, the
+data and the guest agree.
 
 The module sets only `quarry.guests.<name>`. Your data must also have the node, the storage and
 (if the guest has one) the pool, as for any guest. The checks tell you what is missing.

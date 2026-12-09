@@ -88,6 +88,7 @@ api -X POST "$N/storage/local/upload" -F content=vztmpl -F "filename=@$tarball;f
 post lxc -d vmid=241 -d ostemplate=local:vztmpl/quarry-e2e-adopt.tar.xz -d hostname=e2e-adopt-lxc \
   -d cores=1 -d memory=512 -d swap=0 -d rootfs=local:4 -d ostype=nixos -d unprivileged=1 \
   --data-urlencode features=nesting=1 -d onboot=1 -d start=1 -d tags=quarry-e2e \
+  --data-urlencode startup=order=30,up=10,down=15 \
   --data-urlencode net0=name=eth0,bridge=vmbr1,hwaddr=02:00:00:00:02:41,ip=10.99.0.71/24,gw=10.99.0.1
 # The VM starts with the Proxmox defaults for cpu and balloon, which quarry cannot express.
 post qemu -d vmid=242 -d name=e2e-adopt-vm -d cores=1 -d memory=512 -d machine=q35 -d bios=ovmf \
@@ -95,7 +96,7 @@ post qemu -d vmid=242 -d name=e2e-adopt-vm -d cores=1 -d memory=512 -d machine=q
   --data-urlencode scsi0=local:4,discard=on,iothread=1 --data-urlencode ide2=local:cloudinit \
   --data-urlencode ipconfig0=ip=10.99.0.72/24,gw=10.99.0.1 \
   --data-urlencode net0=virtio=02:00:00:00:02:42,bridge=vmbr1 -d serial0=socket -d ostype=l26 \
-  -d agent=0 -d onboot=1 -d tags=quarry-e2e
+  -d agent=0 -d onboot=1 -d tags=quarry-e2e --data-urlencode startup=order=0
 api -X DELETE "$N/storage/local/content/local:vztmpl%2Fquarry-e2e-adopt.tar.xz" >/dev/null
 
 echo "== 2. quarry adopt lists what it cannot express and exits 3"
@@ -108,6 +109,8 @@ post qemu/242/status/start
 "$quarry" adopt quarry-pve-1/241 >"$data/lxc.nix"
 "$quarry" adopt quarry-pve-1/242 >"$data/vm.nix"
 cat "$data/lxc.nix" "$data/vm.nix"
+grep -q "order = 30;" "$data/lxc.nix" && grep -q "order = 0;" "$data/vm.nix" ||
+  { echo "FAIL: no startup order in the adopted data"; exit 1; }
 # live: a guest's config without the keys Proxmox changes by itself.
 live() { api "$N/$1/config" | jq -S '.data | del(.digest, .meta, .vmgenid, .smbios1)'; }
 live lxc/241 >"$data/lxc-before.json"

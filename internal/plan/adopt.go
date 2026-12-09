@@ -243,6 +243,9 @@ func adoptData(g liveData) (string, []string) {
 	w.set("started", strconv.FormatBool(g.Status == "running"))
 	onboot, _ := a.take("onboot")
 	w.set("startOnBoot", strconv.FormatBool(onboot == "1"))
+	if s, ok := a.take("startup"); ok {
+		a.startup(s)
+	}
 	tags, _ := a.take("tags")
 	w.list("tags", strings.FieldsFunc(tags, func(r rune) bool { return r == ';' || r == ',' || r == ' ' }))
 	if g.Pool != "" {
@@ -551,6 +554,22 @@ func (a *adopter) vm(name string) {
 			"ip": a.nicIP(ipk, ip["ip"]), "gateway": ip["gw"], "mtu": p["mtu"]})
 	}
 	a.nics(nics)
+}
+
+// startup writes the boot order; Proxmox stores only the parts that are set.
+func (a *adopter) startup(s string) {
+	p := a.opts("startup", s, "order", "up", "down")
+	if _, ok := p["order"]; !ok {
+		a.miss("startup: %s; quarry needs an order", s)
+		return
+	}
+	a.w.open("startup = {")
+	for _, k := range []string{"order", "up", "down"} {
+		if v, ok := p[k]; ok {
+			a.w.set(k, v)
+		}
+	}
+	a.w.close("};")
 }
 
 func orUnsetNote(v, note string) string {

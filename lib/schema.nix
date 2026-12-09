@@ -640,6 +640,30 @@ let
         default = true;
         description = "Start the guest when its node boots.";
       };
+      startup = mkOption {
+        type = types.nullOr (
+          types.submodule {
+            options = {
+              order = mkOption {
+                type = types.ints.unsigned;
+                description = "Boot order: the node starts lower orders first and stops them last.";
+              };
+              up = mkOption {
+                type = types.nullOr types.ints.unsigned;
+                default = null;
+                description = "Seconds the node waits after this guest starts before it starts the next.";
+              };
+              down = mkOption {
+                type = types.nullOr types.ints.unsigned;
+                default = null;
+                description = "Seconds the node waits for this guest to shut down before it stops it.";
+              };
+            };
+          }
+        );
+        default = null;
+        description = "The guest's place in the node's boot order (Proxmox startup); null: no order.";
+      };
       tags = mkOption {
         type = types.listOf types.str;
         default = [ ];
