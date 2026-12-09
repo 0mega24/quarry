@@ -1,0 +1,184 @@
+{
+  "locals": {
+    "quarry_retired": []
+  },
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_virtual_environment_container": {
+      "web-01": {
+        "cpu": {
+          "cores": 1
+        },
+        "disk": {
+          "datastore_id": "local",
+          "size": 8
+        },
+        "features": {
+          "nesting": true
+        },
+        "initialization": {
+          "hostname": "web-01",
+          "ip_config": [
+            {
+              "ipv4": {
+                "address": "10.99.0.21/24"
+              }
+            }
+          ]
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "operating_system"
+          ],
+          "prevent_destroy": true
+        },
+        "memory": {
+          "dedicated": 512,
+          "swap": 0
+        },
+        "migrate": true,
+        "mount_point": [],
+        "network_interface": [
+          {
+            "bridge": "vmbr1",
+            "name": "eth0"
+          }
+        ],
+        "node_name": "pve-1",
+        "operating_system": {
+          "template_file_id": "${proxmox_virtual_environment_file.tmpl-web-01.id}",
+          "type": "nixos"
+        },
+        "start_on_boot": true,
+        "started": true,
+        "startup": {
+          "down_delay": 15,
+          "order": 30,
+          "up_delay": 10
+        },
+        "tags": [],
+        "unprivileged": true,
+        "vm_id": 201
+      }
+    },
+    "proxmox_virtual_environment_file": {
+      "tmpl-vm-01": {
+        "content_type": "import",
+        "datastore_id": "local",
+        "lifecycle": {
+          "ignore_changes": [
+            "source_file"
+          ]
+        },
+        "node_name": "pve-1",
+        "source_file": {
+          "file_name": "quarry-vm-01-nixos.qcow2",
+          "path": "/nix/store/00000000000000000000000000000000-nixos-disk-image/nixos.qcow2"
+        }
+      },
+      "tmpl-web-01": {
+        "content_type": "vztmpl",
+        "datastore_id": "local",
+        "lifecycle": {
+          "ignore_changes": [
+            "source_file"
+          ]
+        },
+        "node_name": "pve-1",
+        "source_file": {
+          "file_name": "quarry-web-01-nixos-system-x86_64-linux.tar.xz",
+          "path": "/nix/store/00000000000000000000000000000000-tarball/tarball/nixos-system-x86_64-linux.tar.xz"
+        }
+      }
+    },
+    "proxmox_virtual_environment_vm": {
+      "vm-01": {
+        "agent": {
+          "enabled": true
+        },
+        "bios": "ovmf",
+        "cpu": {
+          "cores": 1
+        },
+        "disk": [
+          {
+            "datastore_id": "local",
+            "discard": "on",
+            "import_from": "${proxmox_virtual_environment_file.tmpl-vm-01.id}",
+            "interface": "scsi0",
+            "iothread": true,
+            "size": 8
+          }
+        ],
+        "efi_disk": {
+          "datastore_id": "local",
+          "type": "4m"
+        },
+        "initialization": {
+          "datastore_id": "local",
+          "ip_config": [
+            {
+              "ipv4": {
+                "address": "10.99.0.22/24"
+              }
+            }
+          ]
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "disk[0].import_from"
+          ],
+          "prevent_destroy": true
+        },
+        "machine": "q35",
+        "memory": {
+          "dedicated": 512
+        },
+        "migrate": true,
+        "name": "vm-01",
+        "network_device": [
+          {
+            "bridge": "vmbr1",
+            "disconnected": false,
+            "enabled": null,
+            "firewall": false,
+            "mac_address": null,
+            "model": "virtio",
+            "mtu": null,
+            "queues": null,
+            "rate_limit": null,
+            "trunks": null,
+            "vlan_id": null
+          }
+        ],
+        "node_name": "pve-1",
+        "on_boot": true,
+        "operating_system": {
+          "type": "l26"
+        },
+        "scsi_hardware": "virtio-scsi-single",
+        "serial_device": [
+          {
+            "device": "socket"
+          }
+        ],
+        "started": true,
+        "startup": {
+          "order": 0
+        },
+        "tags": [],
+        "vm_id": 202
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}
