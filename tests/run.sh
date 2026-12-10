@@ -67,6 +67,7 @@ fi
 
 # With immutable users (srvos, userborn) /etc/passwd is read-only: cloud-init must not manage users,
 # or its users-groups step fails (passwd -l root) and cloud-init.service fails on every boot.
+# Proxmox's user-data names root as the default user, so the step itself must not run.
 got=$(nix eval --json --impure --expr "
   let nixpkgs = (builtins.getFlake (toString ./.)).inputs.nixpkgs;
   in (nixpkgs.lib.nixosSystem {
@@ -75,11 +76,11 @@ got=$(nix eval --json --impure --expr "
       system.stateVersion = \"26.11\";
       users.mutableUsers = false;
     } ];
-  }).config.services.cloud-init.settings.users" 2>&1 || true)
-if [[ $got == "[]" ]]; then
-  echo "ok   immutable users: cloud-init manages no users"
+  }).config.services.cloud-init.settings.cloud_init_modules" 2>&1 || true)
+if [[ $got == *growpart* && $got != *users-groups* ]]; then
+  echo "ok   immutable users: cloud-init runs no users-groups"
 else
-  echo "FAIL immutable users: want cloud-init users [], got: $got"; fails=$((fails + 1))
+  echo "FAIL immutable users: want cloud_init_modules without users-groups, got: $got"; fails=$((fails + 1))
 fi
 
 # The VM seed image of each root file system type must evaluate (nix build of them is in e2e).
