@@ -12,6 +12,9 @@ is a file in a git repository. quarry brings the Proxmox side into the same repo
 
 - **Guests.** NixOS containers and VMs, with their disks, network cards, addresses, SSH keys, CPU,
   memory, start order, tags and pools. VMs boot with UEFI from an image that Nix builds.
+- **Adopted guests.** A guest that exists already gets `origin = "adopted"` and is planned until
+  the plan shows no change. This includes VMs without cloud-init, with their own balloon, disk
+  `iothread` and `vga`. See [Adopt a guest](guides/adopt-a-guest.md).
 - **The cluster around them.** Storage pools (directory, NFS, ZFS), software-defined networks
   (simple, VLAN and VXLAN zones), node bridges, bonds and VLANs, the firewall, users and access
   rights, backup jobs, ZFS replication, high availability, and node settings (DNS, time zone,

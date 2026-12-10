@@ -24,6 +24,7 @@ When the root disk is not on scsi, quarry tells Proxmox to boot from it.
 | `format` | `raw`, `qcow2` | the provider's | Only on file based storage (`dir`, `nfs`), not on `zfspool`. |
 | `cache` | `none`, `writethrough`, `writeback`, `directsync`, `unsafe` | Proxmox's (`none`) | The QEMU cache mode. |
 | `ssd` | `true`, `false` | `false` | Shows the disk as an SSD. Not on virtio. |
+| `iothread` | `true`, `false` | `true` | Gives the disk its own IO thread. sata has none. `false` for an adopted disk that has none. |
 
 All of these options are for VMs only. quarry refuses them on a container.
 

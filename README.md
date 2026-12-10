@@ -4,7 +4,8 @@ Proxmox guests from Nix data. Each guest is described by a small data file (node
 memory, disks, network, mounts), next to the cluster's storage, networks, firewall, access and
 backups. quarry checks the data, turns it into an OpenTofu configuration for the bpg/proxmox
 provider, and shows a plan before any change. It seeds each guest from a NixOS image (container
-tarball or VM qcow2) and creates, moves, resizes and retires guests.
+tarball or VM qcow2) and creates, moves, resizes and retires guests. It also adopts guests that
+exist already (`origin = "adopted"`, `quarry adopt`), also VMs made without cloud-init.
 
 It does not configure what runs inside a guest. That is the NixOS config of the guest, deployed
 by deploy-rs from the consumer repo (0mega24/nixos).
@@ -22,7 +23,7 @@ quarry/
 │   ├── checks.nix     #   rules across guests (duplicate VMID, MAC, IP; unknown node)
 │   └── tofu.nix       #   guests -> bpg/proxmox resources
 ├── modules/           # NixOS side of a VM: qcow2 seed image, cloud-init, guest agent
-├── cmd/quarry/        # the CLI (Go, cobra): quarry plan | apply | move
+├── cmd/quarry/        # the CLI (Go, cobra): quarry plan | apply | move | adopt
 ├── internal/plan/     # nix build, OpenTofu, and the guards
 ├── examples/          # the walkthrough flake template
 ├── testbed/           # the nested Proxmox cluster on vector
