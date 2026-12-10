@@ -11,7 +11,8 @@ export default defineConfig({
 		starlight({
 			title: 'quarry',
 			description: 'Proxmox guests from Nix data, through an OpenTofu plan.',
-			logo: { src: './src/assets/logo.svg' },
+			// The lockup holds the title as paths, so it replaces the title text.
+			logo: { light: './src/assets/logo-light.svg', dark: './src/assets/logo-dark.svg', replacesTitle: true },
 			lastUpdated: false,
 			customCss: ['./src/styles/theme.css'],
 			pagination: true,
