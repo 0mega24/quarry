@@ -1,4 +1,5 @@
-# The docs site: the pages in docs/ and spec/decisions/, plus the option list made from lib/schema.nix.
+# The docs site: the pages in docs/ and spec/decisions/, plus the option list made from lib/schema.nix,
+# the check messages from tests/fixtures/bad and the make targets from the Makefile.
 { pkgs, lib }:
 let
   options =
@@ -16,6 +17,8 @@ pkgs.buildNpmPackage {
     fileset = lib.fileset.unions [
       ../docs
       ../spec
+      ../tests/fixtures/bad
+      ../Makefile
       (lib.fileset.difference ./. (
         lib.fileset.unions [
           (lib.fileset.maybeMissing ./node_modules)
