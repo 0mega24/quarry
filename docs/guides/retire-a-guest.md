@@ -1,7 +1,15 @@
 # Retire a guest
 
+Destroy a guest on purpose, with its disks.
+
 quarry never destroys a guest because its entry is gone. That protects you from a deleted line or
-a bad merge. To remove a guest on purpose:
+a bad merge.
+
+## Before you start
+
+- The guest's disks go with it. Take a backup first if you need its data.
+
+## Steps
 
 1. Take the guest out of `quarry.guests`.
 2. Add its name to the retired list:
@@ -12,7 +20,10 @@ a bad merge. To remove a guest on purpose:
 
 3. `quarry plan .#proxmox` shows the guest and its seed image as destroyed. `quarry apply`.
 
-The guest's disks go with it. Take a backup first if you need its data.
+## Check it worked
+
+`quarry plan .#proxmox` shows no changes, and the guest's VMID is gone from the node
+(`pct list` or `qm list`).
 
 Leave the name in `retired` for a while: it documents that the guest went on purpose. Take it out
 when you like; it has no effect once the guest is gone.

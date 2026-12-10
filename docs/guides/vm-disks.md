@@ -1,9 +1,16 @@
 # VM disks
 
-A quarry VM has one root disk (`rootfs`) and one more disk for each entry in `mounts`. This guide
-tells how to choose how each disk shows to the guest, and how the guest finds it.
+Choose how each VM disk shows to the guest (bus, slot, serial, cache), and find it in the guest.
 
-## The interface: bus and slot
+A quarry VM has one root disk (`rootfs`) and one more disk for each entry in `mounts`.
+
+## Before you start
+
+- The VM is in your data ([Add a NixOS VM](new-vm.md)).
+- Choose the bus when you create the disk. A later change of bus or slot is refused (see the end of
+  this page).
+
+## 1. Choose the bus and slot
 
 Proxmox names a VM disk by its bus and a number, such as `scsi0` or `virtio1`. In quarry:
 
@@ -16,7 +23,7 @@ Proxmox names a VM disk by its bus and a number, such as `scsi0` or `virtio1`. I
 
 When the root disk is not on scsi, quarry tells Proxmox to boot from it.
 
-## Other options
+## 2. Set the other options
 
 | Option | Values | Default | Notes |
 |---|---|---|---|
@@ -28,7 +35,7 @@ When the root disk is not on scsi, quarry tells Proxmox to boot from it.
 
 All of these options are for VMs only. quarry refuses them on a container.
 
-## Find the disk in the guest
+## 3. Find the disk in the guest
 
 Do not use `/dev/vdb` or `/dev/sdb`: the kernel can give the names in a different order. Use a
 name under `/dev/disk/by-id`:
@@ -54,6 +61,17 @@ fileSystems."/srv/data" = {
   fsType = "xfs";
   autoFormat = true;
 };
+```
+
+Then `quarry plan .#proxmox`, `quarry apply`, and deploy the NixOS config.
+
+## Check it worked
+
+On the guest:
+
+```sh
+ls -l /dev/disk/by-id/     # virtio-data, or scsi-0QEMU_QEMU_HARDDISK_drive-scsi<slot>
+findmnt /srv/data
 ```
 
 ## Changes to an existing disk

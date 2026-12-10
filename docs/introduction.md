@@ -37,6 +37,7 @@ one API token.
 
 ## Where to go next
 
+- [Install](install.md): add quarry to your flake and get the command.
 - [How it works](how-it-works.md): the path from a Nix file to a running guest.
 - [Your first guests](first-guests.md): one container and one VM, from an empty folder.
 - [A deploy, traced](deploy-trace.md): one real VM deploy with every API call and its time.
