@@ -68,9 +68,22 @@ in
         cloud-init = {
           enable = true;
           network.enable = true;
-          # Immutable users (srvos, userborn) leave /etc/passwd read-only: cloud-init's users step would
-          # fail on `passwd -l root`. Root still gets the Proxmox SSH keys (disable_root is false).
-          settings.users = lib.mkIf (!config.users.mutableUsers) [ ];
+          # Immutable users (srvos, userborn) leave /etc/passwd read-only, and Proxmox's user-data names
+          # root as the default user: users-groups would fail on `passwd -l root` at every boot. Root
+          # still gets the Proxmox SSH keys (cc_ssh, disable_root is false).
+          # shortcut: nixpkgs' default list without users-groups; recheck it on a nixpkgs release move.
+          settings.cloud_init_modules = lib.mkIf (!config.users.mutableUsers) [
+            "migrator"
+            "seed_random"
+            "bootcmd"
+            "write-files"
+            "growpart"
+            "resizefs"
+            "update_hostname"
+            "resolv_conf"
+            "ca-certs"
+            "rsyslog"
+          ];
         };
         openssh.enable = lib.mkDefault true;
       };
