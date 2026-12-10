@@ -11,6 +11,7 @@ export default defineConfig({
 		starlight({
 			title: 'quarry',
 			description: 'Proxmox guests from Nix data, through an OpenTofu plan.',
+			logo: { src: './src/assets/logo.svg' },
 			lastUpdated: false,
 			customCss: ['./src/styles/theme.css'],
 			pagination: true,
