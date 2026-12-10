@@ -1,6 +1,6 @@
 # Adopt a guest
 
-quarry can take over a guest that exists already: made by hand, by nixmox or by another tool.
+quarry can take over a guest that exists already: made by hand or by another tool.
 Adoption does not touch the guest. After it, the guest is a quarry guest like any other.
 
 ## 1. Write the data from the live guest
@@ -75,8 +75,8 @@ the guest (see the known issues), and the next plan shows no changes.
 
 Leave `origin = "adopted"` in the data. Once the guest is in the state, its import blocks do
 nothing. Without it, quarry treats the guest as one it creates, and refuses it without a seed
-`image`. Data from an older quarry has `adopt = true`: it still works for one release, with a
-warning. Replace it with `origin = "adopted"`.
+`image`. The option `adopt` is deprecated. `adopt = true` still works for one release, with a
+warning; replace it with `origin = "adopted"`.
 
 ## The guest is in a pool
 
@@ -108,7 +108,7 @@ yet. Do one of these:
 
 ## A VM without cloud-init
 
-A VM made without a cloud-init drive (nixmox made its VMs so) sets its own name and addresses.
+A VM made without a cloud-init drive sets its own name and addresses.
 `quarry adopt` writes `cloudInit = false` and NICs without `ip`, and also keeps the other things
 such a VM often has as they are:
 

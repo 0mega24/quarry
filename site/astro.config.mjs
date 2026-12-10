@@ -12,6 +12,7 @@ export default defineConfig({
 			title: 'quarry',
 			description: 'Proxmox guests from Nix data, through an OpenTofu plan.',
 			lastUpdated: false,
+			customCss: ['./src/styles/theme.css'],
 			pagination: true,
 			sidebar: [
 				{

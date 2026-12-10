@@ -57,6 +57,14 @@ quarry.guests.vm-02 = {
 
 The storage needs `images` (the disks) and `import` (the uploaded qcow2) in its `content`.
 
+Other VM options (all VM only):
+
+| Option | Default | Notes |
+|---|---|---|
+| `cloudInit` | `true` | `false`: no cloud-init drive. The NICs have no `ip`, `gateway` or `sshKeys`; the guest sets its own. |
+| `balloonMiB` | `0` | The least memory the balloon leaves the guest. `0`: no balloon. `null`: keep what Proxmox has. |
+| `vga` | `null` (Proxmox: `std`) | The display, for example `"serial0"`. |
+
 ## 3. Plan and apply
 
 `quarry apply` returns when the guest agent answers, about a minute and a half after the upload
