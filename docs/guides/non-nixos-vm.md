@@ -1,11 +1,18 @@
 # A VM from a non-NixOS cloud image
 
-quarry seeds a VM from a qcow2 disk image. The image does not have to be NixOS: any cloud image
-that runs cloud-init works, for example Debian's `genericcloud` image. Proxmox gives the VM its
-name, its addresses and SSH keys through its cloud-init drive, and the image reads them at first
-boot.
+Make a VM from a cloud image that is not NixOS, for example Debian's `genericcloud` image.
 
-## Pin the image in Nix
+quarry seeds a VM from a qcow2 disk image. Any cloud image that runs cloud-init works. Proxmox
+gives the VM its name, its addresses and SSH keys through its cloud-init drive, and the image reads
+them at first boot.
+
+## Before you start
+
+- quarry is [installed](../install.md), and the storage allows `images` and `import`, as for a
+  [NixOS VM](new-vm.md).
+- The URL of a dated image build and its SHA-512 sum (from the `SHA512SUMS` file next to it).
+
+## 1. Pin the image in Nix
 
 The `image` option is a path. Let Nix download the image and check its hash, so the image is part
 of your data and never changes without a commit:
@@ -39,7 +46,7 @@ in
 
 Use a dated folder, not `latest`: `latest` changes, and the hash check then fails.
 
-## The three settings that matter
+## 2. Set the three settings that matter
 
 - `cloudInitUser`: the user that gets `sshKeys`. NixOS images use `root` (the default). Debian
   cloud images lock root and expect `debian`; Ubuntu expects `ubuntu`. That user has sudo.
@@ -50,20 +57,25 @@ Use a dated folder, not `latest`: `latest` changes, and the hash check then fail
 - `rootfs.sizeGiB`: at least the image's virtual size (`qemu-img info`). Proxmox grows the disk to
   this size, and cloud-init grows the file system at first boot.
 
-## How to log in
+## 3. Plan and apply
 
+```sh
+quarry plan .#proxmox
+quarry apply
 ```
+
+## Check it worked
+
+```sh
 ssh debian@10.99.0.61
+quarry plan .#proxmox    # No changes. Exit 0.
 ```
 
-## What quarry does not do after creation
+## Things to know
 
-The image only seeds the VM. After the first boot, the VM's contents are yours to manage (apt,
-Ansible, and so on). A new image URL does not change an existing VM; to re-seed, retire the guest
-and create it again.
-
-## Not supported yet
-
-- Your own cloud-init user-data (packages, files, commands at first boot). A next step would be a
-  snippet file on the node, through the provider's `user_data_file_id`.
-- Windows and installs from an ISO.
+- The image only seeds the VM. After the first boot, the VM's contents are yours to manage (apt,
+  Ansible, and so on). A new image URL does not change an existing VM; to re-seed, retire the guest
+  and create it again.
+- Not supported yet: your own cloud-init user-data (packages, files, commands at first boot; a next
+  step would be a snippet file on the node, through the provider's `user_data_file_id`), Windows,
+  and installs from an ISO.

@@ -1,6 +1,15 @@
 # Add a NixOS VM
 
+Make a new NixOS VM on a node, from data.
+
 A VM has its own kernel, boots with UEFI, and takes its address and keys from Proxmox cloud-init.
+
+## Before you start
+
+- quarry is [installed](../install.md) and `quarry plan .#proxmox` works.
+- The node and the storage are in your data. The storage needs `images` (the disks) and `import`
+  (the uploaded qcow2) in its `content`.
+- A free VMID. `quarry plan` checks it.
 
 ## 1. Write the inside
 
@@ -55,8 +64,6 @@ quarry.guests.vm-02 = {
 };
 ```
 
-The storage needs `images` (the disks) and `import` (the uploaded qcow2) in its `content`.
-
 Other VM options (all VM only):
 
 | Option | Default | Notes |
@@ -67,10 +74,22 @@ Other VM options (all VM only):
 
 ## 3. Plan and apply
 
+```sh
+quarry plan .#proxmox
+quarry apply
+```
+
 `quarry apply` returns when the guest agent answers, about a minute and a half after the upload
 starts. See [the traced run](../deploy-trace.md).
 
-## What you get
+## Check it worked
+
+```sh
+ssh root@10.99.0.33 'systemctl is-system-running; findmnt /srv/data'   # -J <node> if the guest network is behind it
+quarry plan .#proxmox    # No changes. Exit 0.
+```
+
+## Things to know
 
 - The root disk is a copy of the seed image, grown to `sizeGiB` on the first boot.
 - Each mount is one more empty disk, `scsi1` and up (other buses: [VM disks](vm-disks.md)).

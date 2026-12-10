@@ -10,6 +10,9 @@ the walkthrough template that ships with quarry (`examples/walkthrough`).
 - An API token for a user with the rights to create guests and upload to that storage.
 - Nix with flakes on the machine you work from.
 
+The template's dev shell brings the `quarry` command. To add quarry to a repo you have already,
+see [Install](install.md).
+
 ## 1. Start from the template
 
 ```sh

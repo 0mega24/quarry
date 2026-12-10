@@ -309,25 +309,25 @@ let
   # One firewall rule, in Proxmox's terms. A rule with a group takes that security group's rules.
   firewallRule = types.submodule {
     options =
-      lib.genAttrs
-        [
-          "proto"
-          "dport"
-          "sport"
-          "source"
-          "dest"
-          "macro"
-          "iface"
-          "comment"
-        ]
+      lib.mapAttrs
         (
-          k:
+          _: description:
           mkOption {
             type = types.nullOr types.str;
             default = null;
-            description = "Rule ${k} (Proxmox syntax: +name is an IP set, a bare name an alias).";
+            inherit description;
           }
         )
+        {
+          proto = "IP protocol, such as tcp, udp or icmp.";
+          dport = "Destination port: a number, a range (80:85) or a list (80,443).";
+          sport = "Source port: a number, a range (80:85) or a list (80,443).";
+          source = "Source address or network; +name is an IP set, a bare name an alias.";
+          dest = "Destination address or network; +name is an IP set, a bare name an alias.";
+          macro = "A Proxmox firewall macro, such as SSH or HTTP, in place of proto and dport.";
+          iface = "The interface the rule matches, such as net0 on a guest.";
+          comment = "Shown in the web UI.";
+        }
       // {
         action = mkOption {
           type = types.nullOr policy;
@@ -879,12 +879,12 @@ in
               user = mkOption {
                 type = types.nullOr types.str;
                 default = null;
-                description = "The user it is for.";
+                description = "The user it is for; set user or group, not both.";
               };
               group = mkOption {
                 type = types.nullOr types.str;
                 default = null;
-                description = "The group it is for.";
+                description = "The group it is for, from quarry.access.groups; set user or group, not both.";
               };
               propagate = mkOption {
                 type = types.bool;

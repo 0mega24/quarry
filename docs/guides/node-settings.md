@@ -1,6 +1,14 @@
 # Node settings
 
-Some settings of each Proxmox node are data:
+Set a node's DNS, time zone, `/etc/hosts` and apt repositories from data.
+
+## Before you start
+
+- Each setting applies only when it is set. Remove it from the data and the node keeps what it has.
+- The rest of the node (packages, kernel, ZFS pools, the cluster itself) is outside quarry. Proxmox
+  VE is a Debian system; manage it with its own tools.
+
+## 1. Write the settings
 
 ```nix
 quarry.nodes.pve-1 = {
@@ -14,9 +22,21 @@ quarry.nodes.pve-1 = {
 };
 ```
 
-- Each setting applies only when it is set. Remove it from the data and the node keeps what it has.
 - `hosts` is the whole `/etc/hosts` file, and it must name the node itself, or the cluster breaks.
 - `apt` turns the standard Proxmox repositories on or off by their handle.
 
-The rest of the node (packages, kernel, ZFS pools, the cluster itself) is outside quarry. Proxmox
-VE is a Debian system; manage it with its own tools.
+## 2. Plan and apply
+
+```sh
+quarry plan .#proxmox
+quarry apply
+```
+
+## Check it worked
+
+On the node:
+
+```sh
+cat /etc/resolv.conf /etc/hosts
+timedatectl
+```

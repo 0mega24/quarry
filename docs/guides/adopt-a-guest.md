@@ -1,7 +1,13 @@
 # Adopt a guest
 
-quarry can take over a guest that exists already: made by hand or by another tool.
-Adoption does not touch the guest. After it, the guest is a quarry guest like any other.
+Take over a guest that exists already (made by hand or by another tool) without a change to it.
+After the adoption, the guest is a quarry guest like any other.
+
+## Before you start
+
+- quarry is [installed](../install.md), with an API token that can read the guest.
+- The guest's node and storage are in your data (`quarry.nodes`, `quarry.storage`). If the guest
+  is in a pool, see [The guest is in a pool](#the-guest-is-in-a-pool) first.
 
 ## 1. Write the data from the live guest
 
@@ -71,7 +77,13 @@ held and shows that plan too. The second plan is the one quarry saves: "N to imp
 After the apply, quarry writes the defaults into the state. The apply does not change or restart
 the guest (see the known issues), and the next plan shows no changes.
 
-## 4. Keep origin = "adopted"
+## Check it worked
+
+```sh
+quarry plan .#proxmox    # No changes. Exit 0.
+```
+
+## Keep origin = "adopted"
 
 Leave `origin = "adopted"` in the data. Once the guest is in the state, its import blocks do
 nothing. Without it, quarry treats the guest as one it creates, and refuses it without a seed

@@ -11,18 +11,18 @@ export default defineConfig({
 		starlight({
 			title: 'quarry',
 			description: 'Proxmox guests from Nix data, through an OpenTofu plan.',
+			logo: { src: './src/assets/logo.svg' },
 			lastUpdated: false,
 			customCss: ['./src/styles/theme.css'],
 			pagination: true,
+			// Four groups (Diataxis): learn, do a task, look up a fact, understand. Then the decisions.
 			sidebar: [
 				{
-					label: 'Start here',
+					label: 'Start',
 					items: [
 						{ label: 'What quarry is', slug: 'index' },
-						{ label: 'How it works', slug: 'concepts/how-it-works' },
-						{ label: 'Box and inside', slug: 'concepts/box-and-inside' },
+						{ label: 'Install', slug: 'start/install' },
 						{ label: 'Your first guests', slug: 'start/first-guests' },
-						{ label: 'A deploy, traced', slug: 'concepts/deploy-trace' },
 					],
 				},
 				{
@@ -30,19 +30,19 @@ export default defineConfig({
 					items: [
 						'guides/new-lxc',
 						'guides/new-vm',
+						'guides/non-nixos-vm',
+						'guides/adopt-a-guest',
 						'guides/update-the-inside',
 						'guides/disks-and-filesystems',
 						'guides/vm-disks',
 						'guides/vm-root-file-system',
-						'guides/non-nixos-vm',
-						'guides/nested',
-						'guides/storage-moves-ha',
 						'guides/networks',
 						'guides/firewall',
 						'guides/access',
 						'guides/backups',
+						'guides/storage-moves-ha',
 						'guides/node-settings',
-						'guides/adopt-a-guest',
+						'guides/nested',
 						'guides/retire-a-guest',
 					],
 				},
@@ -51,15 +51,23 @@ export default defineConfig({
 					items: [
 						{ label: 'Options', slug: 'reference/options' },
 						{ label: 'Commands', slug: 'reference/commands' },
-						{ label: 'Checks and guards', slug: 'reference/checks' },
-						{ label: 'Design rules', slug: 'reference/design-rules' },
+						{ label: 'Checks and messages', slug: 'reference/checks' },
 						{ label: 'Known issues', slug: 'reference/known-issues' },
-						{
-							label: 'Decisions',
-							collapsed: true,
-							items: [{ autogenerate: { directory: 'reference/decisions' } }],
-						},
 					],
+				},
+				{
+					label: 'Concepts',
+					items: [
+						{ label: 'How it works', slug: 'concepts/how-it-works' },
+						{ label: 'Box and inside', slug: 'concepts/box-and-inside' },
+						{ label: 'A deploy, traced', slug: 'concepts/deploy-trace' },
+						{ label: 'Design', slug: 'concepts/design' },
+					],
+				},
+				{
+					label: 'Decisions',
+					collapsed: true,
+					items: [{ autogenerate: { directory: 'decisions' } }],
 				},
 			],
 		}),
