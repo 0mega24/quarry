@@ -65,6 +65,23 @@ else
   echo "FAIL btrfs subvolume on /nix/store: want '$want', got:"; tail -3 <<<"$got"; fails=$((fails + 1))
 fi
 
+# With immutable users (srvos, userborn) /etc/passwd is read-only: cloud-init must not manage users,
+# or its users-groups step fails (passwd -l root) and cloud-init.service fails on every boot.
+got=$(nix eval --json --impure --expr "
+  let nixpkgs = (builtins.getFlake (toString ./.)).inputs.nixpkgs;
+  in (nixpkgs.lib.nixosSystem {
+    system = \"x86_64-linux\";
+    modules = [ ./modules/proxmox-vm.nix {
+      system.stateVersion = \"26.11\";
+      users.mutableUsers = false;
+    } ];
+  }).config.services.cloud-init.settings.users" 2>&1 || true)
+if [[ $got == "[]" ]]; then
+  echo "ok   immutable users: cloud-init manages no users"
+else
+  echo "FAIL immutable users: want cloud-init users [], got: $got"; fails=$((fails + 1))
+fi
+
 # The VM seed image of each root file system type must evaluate (nix build of them is in e2e).
 for img in e2e-vm-image e2e-vm-image-xfs e2e-vm-image-btrfs; do
   if got=$(nix eval --raw ".#$img.drvPath" 2>&1); then

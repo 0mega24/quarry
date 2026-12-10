@@ -68,6 +68,9 @@ in
         cloud-init = {
           enable = true;
           network.enable = true;
+          # Immutable users (srvos, userborn) leave /etc/passwd read-only: cloud-init's users step would
+          # fail on `passwd -l root`. Root still gets the Proxmox SSH keys (disable_root is false).
+          settings.users = lib.mkIf (!config.users.mutableUsers) [ ];
         };
         openssh.enable = lib.mkDefault true;
       };
