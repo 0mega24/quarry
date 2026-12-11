@@ -3,10 +3,19 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    # The branch until bedrock is merged; then main.
+    bedrock = {
+      url = "github:0mega24/bedrock/bedrock";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      bedrock,
+    }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
@@ -27,7 +36,7 @@
         }).config.system.build.image;
     in
     {
-      lib = import ./lib { inherit (nixpkgs) lib; };
+      lib = import ./lib { inherit bedrock; inherit (nixpkgs) lib; };
       nixosModules.proxmox-vm = ./modules/proxmox-vm.nix;
 
       templates = {

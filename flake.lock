@@ -1,5 +1,26 @@
 {
   "nodes": {
+    "bedrock": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797022405,
+        "narHash": "sha256-2sb9k9/uiFB5Gp+Xjha/z6KeIKvUTPAC3g6CkHnEaBs=",
+        "owner": "0mega24",
+        "repo": "bedrock",
+        "rev": "469f9eaed6d7f766663acbc0989fd8f81aecbb35",
+        "type": "github"
+      },
+      "original": {
+        "owner": "0mega24",
+        "ref": "bedrock",
+        "repo": "bedrock",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1796288735,
@@ -18,6 +39,7 @@
     },
     "root": {
       "inputs": {
+        "bedrock": "bedrock",
         "nixpkgs": "nixpkgs"
       }
     }
