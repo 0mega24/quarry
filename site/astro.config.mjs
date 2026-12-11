@@ -44,6 +44,7 @@ export default defineConfig({
 						'guides/storage-moves-ha',
 						'guides/node-settings',
 						'guides/nested',
+						'guides/raw-layer',
 						'guides/retire-a-guest',
 					],
 				},

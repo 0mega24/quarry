@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/0mega24/bedrock/tool"
 	"io"
 	"maps"
 	"net/http"
@@ -182,74 +183,20 @@ func (p proxmox) usedVMIDs(ctx context.Context) (map[int]liveGuest, error) {
 	return used, nil
 }
 
-// importChange is one entry of resource_changes, with the whole before and after of the object.
-type importChange struct {
-	Address string `json:"address"`
-	Type    string `json:"type"`
-	Change  struct {
-		Actions      []string                   `json:"actions"`
-		Before       map[string]json.RawMessage `json:"before"`
-		After        map[string]json.RawMessage `json:"after"`
-		AfterUnknown map[string]json.RawMessage `json:"after_unknown"`
-		Importing    *struct {
-			ID string `json:"id"`
-		} `json:"importing"`
-	} `json:"change"`
-}
-
-// importsWithChanges describes each object the plan imports and also changes, with the attributes
-// that differ. An import must take the object as it is: a change in the same apply is how a
-// mistake in the data reaches a live guest.
-func importsWithChanges(changes []importChange) []string {
-	var lines []string
-	for _, c := range changes {
-		if c.Change.Importing == nil || slices.Equal(c.Change.Actions, []string{"no-op"}) {
-			continue
-		}
-		var diffs []string
-		for _, k := range changedKeys(c) {
-			if !importNoise(c.Type, k, c.Change.Before[k], c.Change.After[k]) {
-				diffs = append(diffs, fmt.Sprintf("%s %s -> %s", k, compact(c.Change.Before[k]), compact(c.Change.After[k])))
-			}
-		}
-		// Noise is accepted only in an update; a replace would make the guest again.
-		if diffs == nil && slices.Equal(c.Change.Actions, []string{"update"}) {
-			continue
-		}
-		line := fmt.Sprintf("%s (%s)", c.Address, strings.Join(c.Change.Actions, ", "))
-		if diffs != nil {
-			line += ": " + strings.Join(diffs, "; ")
-		}
-		lines = append(lines, line)
-	}
-	return lines
-}
-
-// changedKeys lists the attributes whose value differs between the before and after of a change.
-func changedKeys(c importChange) []string {
-	keys := slices.Sorted(maps.Keys(c.Change.Before))
-	for k := range c.Change.After {
-		if _, ok := c.Change.Before[k]; !ok {
-			keys = append(keys, k)
-		}
-	}
-	return slices.DeleteFunc(keys, func(k string) bool { return compact(c.Change.Before[k]) == compact(c.Change.After[k]) })
-}
-
 // importFills gives, for each import that also updates, the noise attributes with the value the
 // update would write. bpg's update of such a block restarts the guest, though the values are the
 // ones the guest has. So quarry plans the import with these attributes held and writes the values
 // into the state after the apply: the guest is not touched, and the next plan has no change.
-func importFills(changes []importChange) map[string]map[string]json.RawMessage {
+func importFills(changes []tool.ImportChange) map[string]map[string]json.RawMessage {
 	fills := map[string]map[string]json.RawMessage{}
 	for _, c := range changes {
 		if c.Change.Importing == nil || !slices.Equal(c.Change.Actions, []string{"update"}) {
 			continue
 		}
-		for _, k := range changedKeys(c) {
+		for _, k := range tool.ChangedKeys(c) {
 			after, known := c.Change.After[k]
 			// The plan leaves an unknown value out of after; the fill would leave it out of the state.
-			if !known || hasUnknown(c.Change.AfterUnknown[k]) || !importNoise(c.Type, k, c.Change.Before[k], after) {
+			if !known || hasUnknown(c.Change.AfterUnknown[k]) || !ImportNoise(c.Type, k, c.Change.Before[k], after) {
 				continue
 			}
 			if fills[c.Address] == nil {
@@ -264,7 +211,7 @@ func importFills(changes []importChange) map[string]map[string]json.RawMessage {
 // noiseUpdates names the adopted guests, already in the state, that the plan updates in import noise
 // only. That is an import whose fill was lost (fill.json removed): bpg would restart the guest to
 // write values it has.
-func noiseUpdates(changes []importChange, imports []importBlock) []string {
+func noiseUpdates(changes []tool.ImportChange, imports []importBlock) []string {
 	adopted := map[string]bool{}
 	for _, imp := range imports {
 		adopted[imp.To] = true
@@ -275,8 +222,8 @@ func noiseUpdates(changes []importChange, imports []importBlock) []string {
 			(c.Type != containerType && c.Type != vmType) {
 			continue
 		}
-		keys := changedKeys(c)
-		if !slices.ContainsFunc(keys, func(k string) bool { return !importNoise(c.Type, k, c.Change.Before[k], c.Change.After[k]) }) {
+		keys := tool.ChangedKeys(c)
+		if !slices.ContainsFunc(keys, func(k string) bool { return !ImportNoise(c.Type, k, c.Change.Before[k], c.Change.After[k]) }) {
 			names = append(names, c.Address)
 		}
 	}
@@ -305,7 +252,7 @@ func hasUnknown(v json.RawMessage) bool {
 }
 
 // importUpdates names the imports that do more than import.
-func importUpdates(changes []importChange) []string {
+func importUpdates(changes []tool.ImportChange) []string {
 	var names []string
 	for _, c := range changes {
 		if c.Change.Importing != nil && !slices.Equal(c.Change.Actions, []string{"no-op"}) {
@@ -321,7 +268,7 @@ func holdImports(config []byte, fills map[string]map[string]json.RawMessage) ([]
 	dec := json.NewDecoder(bytes.NewReader(config))
 	dec.UseNumber()
 	if err := dec.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("read %s: %w", configFile, err)
+		return nil, fmt.Errorf("read %s: %w", tool.ConfigFile, err)
 	}
 	resources, _ := doc["resource"].(map[string]any)
 	for addr, keys := range fills {
@@ -329,7 +276,7 @@ func holdImports(config []byte, fills map[string]map[string]json.RawMessage) ([]
 		ofType, _ := resources[typ].(map[string]any)
 		res, ok := ofType[name].(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("the plan imports %s, which is not in %s", addr, configFile)
+			return nil, fmt.Errorf("the plan imports %s, which is not in %s", addr, tool.ConfigFile)
 		}
 		lifecycle, _ := res["lifecycle"].(map[string]any)
 		if lifecycle == nil {
@@ -402,12 +349,12 @@ var importDefaults = map[string]map[string]map[string][]string{
 	},
 }
 
-// importNoise reports a difference that the import of an unchanged guest shows in bpg 0.123, with
+// ImportNoise reports a difference that the import of an unchanged guest shows in bpg 0.123, with
 // no effect on the guest: an attribute only the provider has (migrate, timeouts), the container
 // vm_id that the import leaves unset, and a block at the provider's defaults on one side and left
 // out on the other.
-func importNoise(typ, key string, before, after json.RawMessage) bool {
-	if key == "migrate" || strings.HasPrefix(key, "timeout") || (key == "vm_id" && compact(before) == "null") {
+func ImportNoise(typ, key string, before, after json.RawMessage) bool {
+	if key == "migrate" || strings.HasPrefix(key, "timeout") || (key == "vm_id" && tool.Compact(before) == "null") {
 		return true
 	}
 	defaults, ok := importDefaults[typ][key]
@@ -415,9 +362,9 @@ func importNoise(typ, key string, before, after json.RawMessage) bool {
 		return false
 	}
 	block := after
-	if compact(after) == "[]" {
+	if tool.Compact(after) == "[]" {
 		block = before
-	} else if compact(before) != "[]" {
+	} else if tool.Compact(before) != "[]" {
 		return false
 	}
 	var rows []map[string]json.RawMessage
@@ -425,23 +372,11 @@ func importNoise(typ, key string, before, after json.RawMessage) bool {
 		return false
 	}
 	for k, v := range rows[0] {
-		if v := compact(v); v != "null" && !slices.Contains(defaults[k], v) {
+		if v := tool.Compact(v); v != "null" && !slices.Contains(defaults[k], v) {
 			return false
 		}
 	}
 	return true
-}
-
-// compact shows an attribute value on one line; the plan leaves out one known only after apply.
-func compact(v json.RawMessage) string {
-	if len(v) == 0 {
-		return "(known after apply)"
-	}
-	var b bytes.Buffer
-	if json.Compact(&b, v) != nil {
-		return string(v)
-	}
-	return b.String()
 }
 
 // importBlock is one entry of the config's import list.
@@ -570,4 +505,61 @@ func keysNotApplied(imports []importBlock, resources map[string]map[string]json.
 		}
 	}
 	return names
+}
+
+// Guard is the Guard hook: it refuses a saved plan (shown is `tofu show -json` of it) that deletes
+// a guest not in quarry.retired, updates adopted guests in import noise only, detaches a VM disk,
+// changes node networks and guests together, or creates a guest whose VMID is in use. The core
+// has refused imports that also change what they import before this runs.
+func Guard(ctx context.Context, _ *tool.Work, config []byte, shown []byte) error {
+	var saved struct {
+		ResourceChanges []resourceChange `json:"resource_changes"`
+	}
+	if err := json.Unmarshal(shown, &saved); err != nil {
+		return fmt.Errorf("read the saved plan: %w", err)
+	}
+	var cfg struct {
+		Locals struct {
+			Retired []string `json:"quarry_retired"`
+		} `json:"locals"`
+		Import []importBlock `json:"import"`
+	}
+	if err := json.Unmarshal(config, &cfg); err != nil {
+		return fmt.Errorf("read %s: %w", tool.ConfigFile, err)
+	}
+	if names := refusedDeletes(saved.ResourceChanges, cfg.Locals.Retired); len(names) > 0 {
+		return fmt.Errorf("refusing to destroy guests not in quarry.retired: %s", strings.Join(names, " "))
+	}
+	var imported struct {
+		ResourceChanges []tool.ImportChange `json:"resource_changes"`
+	}
+	if err := json.Unmarshal(shown, &imported); err != nil {
+		return fmt.Errorf("read the saved plan: %w", err)
+	}
+	if names := noiseUpdates(imported.ResourceChanges, cfg.Import); len(names) > 0 {
+		return fmt.Errorf("refusing to update adopted guests in import noise only, which bpg writes with a restart: %s; "+
+			"the state lost the values quarry writes after the import (fill.json); remove each from the state "+
+			"(tofu -chdir=<work folder> state rm <address>) and plan again to import it again", strings.Join(names, " "))
+	}
+	if disks := droppedDisks(saved.ResourceChanges); len(disks) > 0 {
+		return fmt.Errorf("refusing to detach VM disks, which would lose their data: %s; keep each mount's slot, or retire the guest", strings.Join(disks, ", "))
+	}
+	if mixesNodeNetworkAndGuests(saved.ResourceChanges) {
+		return errors.New("refusing a plan that changes node networks and guests together; apply the node network change alone first")
+	}
+	if !createsGuest(saved.ResourceChanges) {
+		return nil
+	}
+	api, err := proxmoxFromEnv()
+	if err != nil {
+		return err
+	}
+	used, err := api.usedVMIDs(ctx)
+	if err != nil {
+		return err
+	}
+	if ids := takenVMIDs(saved.ResourceChanges, used); len(ids) > 0 {
+		return fmt.Errorf("refusing to create guests with VMIDs already in use: %v", ids)
+	}
+	return nil
 }

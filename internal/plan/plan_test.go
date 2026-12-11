@@ -2,6 +2,7 @@ package plan
 
 import (
 	"context"
+	"github.com/0mega24/bedrock/tool"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,45 +35,25 @@ func calls(t *testing.T, log string) string {
 	return string(raw)
 }
 
-func TestPlanFillsStateFirst(t *testing.T) {
-	w := Work{Dir: t.TempDir(), Stdout: io.Discard, Stderr: io.Discard}
-	fill := w.path(fillFile)
+// The fill goes before the checks that read the live guests: an apply that stopped before its fill
+// leaves fill.json, and a plan before the fill updates the noise of the imported guests.
+func TestBeforePlanFillsStateFirst(t *testing.T) {
+	w := &tool.Work{Dir: t.TempDir(), Stdout: io.Discard, Stderr: io.Discard}
+	fill := w.Path(fillFile)
 	if err := os.WriteFile(fill, []byte(`{"`+ct+`.a": {"cpu": []}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// An apply that stopped before its fill: the next plan must not drop the fill.
-	w.dropPlan()
-	if _, err := os.Stat(fill); err != nil {
-		t.Fatalf("dropPlan() removed %s: %v", fillFile, err)
-	}
 	log := fakeTools(t, `case "$2 $3" in "state pull") exit 1 ;; esac`, "exit 1")
-	_, err := w.Plan(context.Background(), []string{".#x"})
+	config := []byte(`{"import": [{"to": "` + ct + `.a", "id": "pve-1/241"}]}`)
+	err := BeforePlan(context.Background(), w, config)
 	if err == nil || !strings.Contains(err.Error(), "tofu state") {
-		t.Fatalf("Plan() error = %v, want the fill's tofu state error", err)
+		t.Fatalf("BeforePlan() error = %v, want the fill's tofu state error", err)
 	}
-	if got := calls(t, log); strings.Contains("\n"+got, "\nnix ") {
-		t.Errorf("Plan() went on after the fill failed:\n%s", got)
+	if got := calls(t, log); strings.Count(got, "\n") != 1 {
+		t.Errorf("BeforePlan() went on after the fill failed:\n%s", got)
 	}
 	if _, err := os.Stat(fill); err != nil {
 		t.Errorf("a failed fill removed %s: %v", fillFile, err)
-	}
-}
-
-func TestLock(t *testing.T) {
-	w := Work{Dir: t.TempDir()}
-	unlock, err := w.lock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.lock(); err == nil {
-		t.Error("lock() took a work folder that another run holds")
-	}
-	unlock()
-	unlock, err = w.lock()
-	if err != nil {
-		t.Errorf("lock() after unlock: %v", err)
-	} else {
-		unlock()
 	}
 }
 
@@ -80,8 +61,8 @@ func TestLock(t *testing.T) {
 // state and runs show with the shell code show, and returns the tofu calls and fillState's error.
 func fillTest(t *testing.T, state, show string) (string, error) {
 	t.Helper()
-	w := Work{Dir: t.TempDir(), Stdout: io.Discard, Stderr: io.Discard}
-	if err := os.WriteFile(w.path(fillFile), []byte(`{"`+ct+`.a": {"cpu": [{"cores": 1}]}}`), 0o644); err != nil {
+	w := &tool.Work{Dir: t.TempDir(), Stdout: io.Discard, Stderr: io.Discard}
+	if err := os.WriteFile(w.Path(fillFile), []byte(`{"`+ct+`.a": {"cpu": [{"cores": 1}]}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	pulled := filepath.Join(t.TempDir(), "pulled")
@@ -92,8 +73,8 @@ func fillTest(t *testing.T, state, show string) (string, error) {
 	"state pull") cat `+pulled+` ;;
 	"show -json") `+show+` ;;
 	esac`, "exit 1")
-	err := w.fillState(context.Background())
-	if _, serr := os.Stat(w.path(fillFile)); (err == nil) != os.IsNotExist(serr) {
+	err := FillState(context.Background(), w)
+	if _, serr := os.Stat(w.Path(fillFile)); (err == nil) != os.IsNotExist(serr) {
 		t.Errorf("fillState() error %v, but %s exists: %v", err, fillFile, serr == nil)
 	}
 	return calls(t, log), err

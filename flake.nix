@@ -3,10 +3,18 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    bedrock = {
+      url = "github:0mega24/bedrock";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      bedrock,
+    }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
@@ -27,7 +35,10 @@
         }).config.system.build.image;
     in
     {
-      lib = import ./lib { inherit (nixpkgs) lib; };
+      lib = import ./lib {
+        inherit bedrock;
+        inherit (nixpkgs) lib;
+      };
       nixosModules.proxmox-vm = ./modules/proxmox-vm.nix;
 
       templates = {
@@ -40,23 +51,24 @@
 
       packages.${system} = {
         # The CLI. OpenTofu with the bpg/proxmox provider is on its PATH; nix is the user's own.
-        quarry = pkgs.buildGoModule {
-          pname = "quarry";
+        quarry = bedrock.lib.mkPackage {
+          inherit pkgs;
+          name = "quarry";
           version = "0.2.0";
-          src = nixpkgs.lib.fileset.toSource {
-            root = ./.;
-            fileset = nixpkgs.lib.fileset.unions [
-              ./go.mod
-              ./go.sum
-              ./cmd
-              ./internal
-            ];
+          plugins = p: [ p.bpg_proxmox ];
+          cli = {
+            src = nixpkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = nixpkgs.lib.fileset.unions [
+                ./go.mod
+                ./go.sum
+                ./cmd
+                ./internal
+              ];
+            };
+            vendorHash = "sha256-wzAhLNm+HVqo9Hw1gHzg1IU/DcgPPHiB79kfo3BAURI=";
+            subPackages = [ "cmd/quarry" ];
           };
-          vendorHash = "sha256-7K17JaXFsjf163g5PXCb5ng2gYdotnZ2IDKk8KFjNj0=";
-          subPackages = [ "cmd/quarry" ];
-          nativeBuildInputs = [ pkgs.makeWrapper ];
-          postInstall = "wrapProgram $out/bin/quarry --prefix PATH : ${nixpkgs.lib.makeBinPath [ tofu ]}";
-          meta.mainProgram = "quarry";
         };
         default = self.packages.${system}.quarry;
 

@@ -35,7 +35,7 @@ mounts = {
 };
 ```
 
-One mount alone is slot 1. With two or more, each needs its own `slot`. The slot is the disk's
+One mount alone is slot 1. With two or more, give each its own `slot`: a mount with no slot is slot 1, and two in one slot are refused. The slot is the disk's
 address in the VM; it never changes, so a new mount never moves the others. quarry refuses a plan
 that would detach a disk (a mount taken out of the data, or a changed slot), because its data
 would go with it.

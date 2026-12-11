@@ -3,11 +3,11 @@ package plan
 import (
 	"context"
 	"encoding/json"
+	"github.com/0mega24/bedrock/tool"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -151,26 +151,6 @@ func TestDroppedDisks(t *testing.T) {
 	}
 }
 
-func TestImportsWithChanges(t *testing.T) {
-	const shown = `[
-	  {"address": "proxmox_virtual_environment_container.a", "change": {"actions": ["no-op"],
-	    "before": {"vm_id": 241}, "after": {"vm_id": 241}, "importing": {"id": "pve-1/241"}}},
-	  {"address": "proxmox_virtual_environment_vm.b", "change": {"actions": ["update"],
-	    "before": {"vm_id": 242, "memory": [{"dedicated": 512}]},
-	    "after": {"vm_id": 242, "memory": [{"dedicated": 1024}]}, "importing": {"id": "pve-1/242"}}},
-	  {"address": "proxmox_virtual_environment_vm.c", "change": {"actions": ["update"],
-	    "before": {"cores": 1}, "after": {"cores": 2}}}
-	]`
-	var changes []importChange
-	if err := json.Unmarshal([]byte(shown), &changes); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{`proxmox_virtual_environment_vm.b (update): memory [{"dedicated":512}] -> [{"dedicated":1024}]`}
-	if got := importsWithChanges(changes); !slices.Equal(got, want) {
-		t.Errorf("importsWithChanges() = %q, want %q", got, want)
-	}
-}
-
 func TestAdoptionErrors(t *testing.T) {
 	live := map[int]liveGuest{241: {Node: "pve-1", Type: "lxc"}, 242: {Node: "pve-2", Type: "qemu"}}
 	imp := func(to, id string) importBlock { return importBlock{To: to, ID: id} }
@@ -220,23 +200,27 @@ const importNoiseJSON = `[
 ]`
 
 func TestImportNoiseIsNoChange(t *testing.T) {
-	var changes []importChange
+	var changes []tool.ImportChange
 	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
 		t.Fatal(err)
 	}
-	if got := importsWithChanges(changes); got != nil {
-		t.Errorf("importsWithChanges() = %q, want none", got)
+	for _, c := range changes {
+		for _, k := range tool.ChangedKeys(c) {
+			if !ImportNoise(c.Type, k, c.Change.Before[k], c.Change.After[k]) {
+				t.Errorf("ImportNoise(%s, %s) = false, want noise", c.Address, k)
+			}
+		}
 	}
 	// Memory that is not the default is a change, even where the imported state has no block.
 	changes[1].Change.After["memory"] = json.RawMessage(`[{"dedicated": 1024, "floating": 0, "shared": 0}]`)
-	want := []string{`proxmox_virtual_environment_vm.b (update): memory [] -> [{"dedicated":1024,"floating":0,"shared":0}]`}
-	if got := importsWithChanges(changes); !slices.Equal(got, want) {
-		t.Errorf("importsWithChanges() = %q, want %q", got, want)
+	c := changes[1]
+	if ImportNoise(c.Type, "memory", c.Change.Before["memory"], c.Change.After["memory"]) {
+		t.Error("ImportNoise() = true for memory that is not the default")
 	}
 }
 
 func TestImportFills(t *testing.T) {
-	var changes []importChange
+	var changes []tool.ImportChange
 	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
 		t.Fatal(err)
 	}
@@ -253,13 +237,13 @@ func TestImportFills(t *testing.T) {
 			t.Errorf("importFills()[%s] keys = %v, want %v", addr, k, keys)
 		}
 	}
-	if v := compact(got[ct+".a"]["vm_id"]); v != "241" {
+	if v := tool.Compact(got[ct+".a"]["vm_id"]); v != "241" {
 		t.Errorf("vm_id fill = %s, want the planned 241", v)
 	}
 	// A block with a value known only after the apply is not filled: the fill would leave it out.
 	unknown := changes[1]
 	unknown.Change.AfterUnknown = map[string]json.RawMessage{"cpu": json.RawMessage(`[{"units": true}]`), "agent": json.RawMessage(`[{}]`)}
-	if fill := importFills([]importChange{unknown})[vm+".b"]; fill["cpu"] != nil || fill["agent"] == nil {
+	if fill := importFills([]tool.ImportChange{unknown})[vm+".b"]; fill["cpu"] != nil || fill["agent"] == nil {
 		t.Errorf("importFills() keys = %v, want agent but not cpu", slices.Sorted(maps.Keys(fill)))
 	}
 	// A real change is not filled: the guard refuses it.
@@ -332,16 +316,16 @@ func TestFillAttributes(t *testing.T) {
 		t.Errorf("serial = %d, want 8", doc.Serial)
 	}
 	a, b := doc.Resources[0].Instances[0].Attributes, doc.Resources[1].Instances[0].Attributes
-	if compact(a["cpu"]) != `[{"cores":1}]` || compact(a["vm_id"]) != "241" || compact(a["big"]) != "12345678901234567890" {
+	if tool.Compact(a["cpu"]) != `[{"cores":1}]` || tool.Compact(a["vm_id"]) != "241" || tool.Compact(a["big"]) != "12345678901234567890" {
 		t.Errorf("container attributes = %s %s %s", a["cpu"], a["vm_id"], a["big"])
 	}
-	if compact(b["cpu"]) != "[]" {
+	if tool.Compact(b["cpu"]) != "[]" {
 		t.Errorf("vm b was filled: %s", b["cpu"])
 	}
 }
 
 func TestNoiseUpdates(t *testing.T) {
-	var changes []importChange
+	var changes []tool.ImportChange
 	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +355,7 @@ func TestNoiseUpdates(t *testing.T) {
 }
 
 func TestImportUpdates(t *testing.T) {
-	var changes []importChange
+	var changes []tool.ImportChange
 	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
 		t.Fatal(err)
 	}
@@ -424,17 +408,14 @@ func TestUnreadKeys(t *testing.T) {
 	}
 }
 
-// An import that replaces is refused even when its differences are only bpg's defaults.
-func TestImportReplaceIsRefused(t *testing.T) {
-	var changes []importChange
+// An import that replaces is never filled, even when its differences are only bpg's defaults (the
+// core refuses it).
+func TestImportReplaceIsNotFilled(t *testing.T) {
+	var changes []tool.ImportChange
 	if err := json.Unmarshal([]byte(importNoiseJSON), &changes); err != nil {
 		t.Fatal(err)
 	}
 	changes[1].Change.Actions = []string{"delete", "create"}
-	got := importsWithChanges(changes)
-	if len(got) != 1 || !strings.HasPrefix(got[0], vm+".b (delete, create)") {
-		t.Errorf("importsWithChanges() = %q, want the replace of b", got)
-	}
 	if _, ok := importFills(changes)[vm+".b"]; ok {
 		t.Error("importFills() fills a replace")
 	}

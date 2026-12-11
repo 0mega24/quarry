@@ -134,59 +134,9 @@ let
       ) rules
     );
 
-  # Roles every Proxmox VE 9 cluster has (GET /access/roles, special = 1).
-  builtinRoles = [
-    "Administrator"
-    "NoAccess"
-    "PVEAdmin"
-    "PVEAuditor"
-    "PVEDatastoreAdmin"
-    "PVEDatastoreUser"
-    "PVEMappingAdmin"
-    "PVEMappingUser"
-    "PVEPoolAdmin"
-    "PVEPoolUser"
-    "PVESDNAdmin"
-    "PVESDNUser"
-    "PVESysAdmin"
-    "PVETemplateUser"
-    "PVEUserAdmin"
-    "PVEVMAdmin"
-    "PVEVMUser"
-  ];
-
-  # The handles Proxmox VE 9 offers in /nodes/<node>/apt/repositories.
-  aptHandles = [
-    "enterprise"
-    "no-subscription"
-    "test"
-  ]
-  ++
-    lib.concatMap
-      (
-        c:
-        map (k: "ceph-${c}-${k}") [
-          "enterprise"
-          "no-subscription"
-          "test"
-        ]
-      )
-      [
-        "squid"
-        "tentacle"
-        "umbrella"
-      ];
-
   nodeErrors =
     name: n:
-    lib.optional (n.dns != null && lib.length n.dns.servers > 3) "node ${name}: at most 3 dns servers"
-    ++ lib.optional (
-      n.hosts != null && !lib.elem name (lib.concatLists (lib.attrValues n.hosts))
-    ) "node ${name}: hosts must name the node itself, or the cluster cannot find it"
-    ++ map (
-      h:
-      "node ${name}: apt repository ${h} is not a standard repository (${lib.concatStringsSep ", " aptHandles})"
-    ) (lib.filter (h: !lib.elem h aptHandles) (lib.attrNames n.apt));
+    lib.optional (n.dns != null && lib.length n.dns.servers > 3) "node ${name}: at most 3 dns servers";
 
   accessErrors =
     let
@@ -204,9 +154,6 @@ let
     ++ lib.concatMap (
       acl:
       lib.optional (
-        !lib.elem acl.role builtinRoles && !a.roles ? ${acl.role}
-      ) "acl on ${acl.path}: role ${acl.role} is not built in or in quarry.access.roles"
-      ++ lib.optional (
         (acl.user == null) == (acl.group == null)
       ) "acl on ${acl.path}: name a user or a group, not both"
       ++ lib.optional (
@@ -340,28 +287,24 @@ lib.concatMap (
 ) guests
 ++ lib.concatMap (
   g:
+  let
+    # The slot the render gives a mount: tofu.nix puts a VM mount with no slot in slot 1.
+    slotOf = p: if g.kind == "vm" && g.mounts.${p}.slot == null then 1 else g.mounts.${p}.slot;
+  in
   lib.optional
     (
-      g.kind == "vm"
-      && lib.length (lib.attrNames g.mounts) > 1
-      && lib.any (m: m.slot == null) (lib.attrValues g.mounts)
-    )
-    "guest ${g.name}: give each mount a slot when a VM has more than one (mounts.\"/a\".slot = 1;), so a new mount never renumbers the others"
-  ++
-    lib.optional
-      (
-        g.kind == "lxc"
-        && (
-          g.cpuType != null
-          || !g.guestAgent
-          || !g.rng
-          || g.cloudInitUser != "root"
-          || !g.cloudInit
-          || g.balloonMiB != 0
-          || g.vga != null
-        )
+      g.kind == "lxc"
+      && (
+        g.cpuType != null
+        || !g.guestAgent
+        || !g.rng
+        || g.cloudInitUser != "root"
+        || !g.cloudInit
+        || g.balloonMiB != 0
+        || g.vga != null
       )
-      "guest ${g.name}: cpuType, guestAgent, rng, cloudInitUser, cloudInit, balloonMiB and vga are only for VMs"
+    )
+    "guest ${g.name}: cpuType, guestAgent, rng, cloudInitUser, cloudInit, balloonMiB and vga are only for VMs"
   ++ lib.optional (
     g.kind == "lxc" && lib.any (n: n.queues != null) g.nics
   ) "guest ${g.name}: nic queues are only for VMs"
@@ -391,8 +334,8 @@ lib.concatMap (
         ) "guest ${g.name}: mounts ${lib.concatStringsSep " and " paths} both use slot ${slot}"
       )
       (
-        lib.groupBy (p: "${toString g.mounts.${p}.slot} on bus ${g.mounts.${p}.bus}") (
-          lib.filter (p: g.mounts.${p}.slot != null) (lib.attrNames g.mounts)
+        lib.groupBy (p: "${toString (slotOf p)} on bus ${g.mounts.${p}.bus}") (
+          lib.filter (p: slotOf p != null) (lib.attrNames g.mounts)
         )
       )
   )
