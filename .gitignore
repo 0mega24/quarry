@@ -11,3 +11,8 @@
 /site/.astro/
 /site/dist/
 /site/src/content/docs/
+# Working notes for agents stay local: this repo is public.
+/docs/briefs/
+/docs/plans/
+/docs/progress.md
+/docs/model-routing.md
