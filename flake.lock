@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797022405,
-        "narHash": "sha256-2sb9k9/uiFB5Gp+Xjha/z6KeIKvUTPAC3g6CkHnEaBs=",
+        "lastModified": 1797022835,
+        "narHash": "sha256-+k2QDL4YvoGQu9qvaO0grXm1v+W/8S6wrPLBPUTb3As=",
         "owner": "0mega24",
         "repo": "bedrock",
-        "rev": "469f9eaed6d7f766663acbc0989fd8f81aecbb35",
+        "rev": "9b158004464721b0bc36b67ff289dfa4ef4986d1",
         "type": "github"
       },
       "original": {

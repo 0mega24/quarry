@@ -3,6 +3,7 @@ package plan
 import (
 	"context"
 	"encoding/json"
+	"github.com/0mega24/bedrock/tool"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -171,7 +172,7 @@ func TestMoveKeepsOnlyWhatIsLeft(t *testing.T) {
 	t.Setenv("PROXMOX_VE_ENDPOINT", api.endpoint)
 	t.Setenv("PROXMOX_VE_API_TOKEN", api.token)
 	t.Setenv("PROXMOX_VE_INSECURE", "true")
-	w := Work{Dir: t.TempDir(), Stdout: io.Discard, Stderr: io.Discard}
+	w := &tool.Work{Dir: t.TempDir(), Stdout: io.Discard, Stderr: io.Discard}
 	config := []byte(`{}`)
 	vm := move{Guest: "vm", Kind: "migrate", VMID: 202, Node: "pve-1", Target: "pve-2", Storages: map[string]string{"tank": "tank2"}}
 	ct := move{Guest: "ct", Kind: "volume", VMID: 201, Node: "pve-1", Volume: "tank:subvol-201-disk-1", Storage: "local"}
@@ -179,17 +180,17 @@ func TestMoveKeepsOnlyWhatIsLeft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(w.path(configFile), config, 0o644); err != nil {
+	if err := os.WriteFile(w.Path(tool.ConfigFile), config, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(w.path(movesFile), saved, 0o644); err != nil {
+	if err := os.WriteFile(w.Path(movesFile), saved, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := w.Move(context.Background()); err == nil {
+	if err := Move(context.Background(), w); err == nil {
 		t.Fatal("Move() = nil, want the failed volume move")
 	}
-	raw, err := os.ReadFile(w.path(movesFile))
+	raw, err := os.ReadFile(w.Path(movesFile))
 	if err != nil {
 		t.Fatal(err)
 	}

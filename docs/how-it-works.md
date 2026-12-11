@@ -50,7 +50,7 @@ mapping from each option to the provider's fields is in one file you can read.
 `quarry plan .#proxmox` (or whatever flake output holds `quarry.lib.config`):
 
 1. builds the configuration with `nix build`, and copies `main.tf.json` into the work folder
-   (`.quarry/` by default, or `$QUARRY_DIR`);
+   (`${XDG_STATE_HOME:-$HOME/.local/state}/quarry` by default, or `$QUARRY_DIR`);
 2. runs `tofu init` (the provider is part of the Nix build, so nothing is downloaded);
 3. runs a refresh-only plan to read what really exists, and looks for
    [moves OpenTofu cannot make](guides/storage-moves-ha.md);

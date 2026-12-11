@@ -1,7 +1,10 @@
 # Commands
 
-quarry has four commands. All of them use the work folder `.quarry/` in the current directory, or
-the folder in `$QUARRY_DIR`.
+quarry has five commands: `plan`, `apply` and `state` come from
+[bedrock](../../spec/decisions/0007-bedrock.md); `move` and `adopt` are quarry's own. All of them
+use the work folder `${XDG_STATE_HOME:-$HOME/.local/state}/quarry`, or the folder in `$QUARRY_DIR`.
+Before bedrock it was `.quarry/` in the current directory: move that folder once, or set
+`QUARRY_DIR=.quarry`.
 
 They read the Proxmox connection from the environment, the same variables the bpg/proxmox provider
 uses:
@@ -34,6 +37,16 @@ quarry plan --impure --expr '…'     # anything nix build accepts
 Applies the saved plan, only if `main.tf.json` has not changed since the plan. It takes no
 arguments and never plans by itself.
 
+## quarry state
+
+Keeps the OpenTofu state, the one file that git does not have.
+
+| Command | What it does |
+|---|---|
+| `quarry state save FILE` | Encrypts the state with `sops` (from your `PATH`) into FILE. A failed `sops` never truncates FILE. |
+| `quarry state restore FILE` | Decrypts FILE into the work folder. It refuses when a state exists there. |
+| `quarry state list`, `show`, `rm`, `mv` ARGS... | Run `tofu state` with the same verb. `rm` and `mv` refuse while a plan or an apply runs. |
+
 ## quarry move
 
 Makes the moves the last plan found and OpenTofu cannot make:
@@ -63,6 +76,8 @@ quarry adopt pve-1/241 > hosts/web-01/proxmox.nix
 | 64 | A wrong command line. |
 
 ## The work folder
+
+`${XDG_STATE_HOME:-$HOME/.local/state}/quarry`, or `$QUARRY_DIR`. It holds:
 
 | File | Written by | What it is |
 |---|---|---|

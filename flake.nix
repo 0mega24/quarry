@@ -52,23 +52,24 @@
 
       packages.${system} = {
         # The CLI. OpenTofu with the bpg/proxmox provider is on its PATH; nix is the user's own.
-        quarry = pkgs.buildGoModule {
-          pname = "quarry";
+        quarry = bedrock.lib.mkPackage {
+          inherit pkgs;
+          name = "quarry";
           version = "0.2.0";
-          src = nixpkgs.lib.fileset.toSource {
-            root = ./.;
-            fileset = nixpkgs.lib.fileset.unions [
-              ./go.mod
-              ./go.sum
-              ./cmd
-              ./internal
-            ];
+          plugins = p: [ p.bpg_proxmox ];
+          cli = {
+            src = nixpkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = nixpkgs.lib.fileset.unions [
+                ./go.mod
+                ./go.sum
+                ./cmd
+                ./internal
+              ];
+            };
+            vendorHash = "sha256-3MO/GTMZj9XoLInvp9Ua8uBpb4NE8x5lcvM9NfvGH7Y=";
+            subPackages = [ "cmd/quarry" ];
           };
-          vendorHash = "sha256-7K17JaXFsjf163g5PXCb5ng2gYdotnZ2IDKk8KFjNj0=";
-          subPackages = [ "cmd/quarry" ];
-          nativeBuildInputs = [ pkgs.makeWrapper ];
-          postInstall = "wrapProgram $out/bin/quarry --prefix PATH : ${nixpkgs.lib.makeBinPath [ tofu ]}";
-          meta.mainProgram = "quarry";
         };
         default = self.packages.${system}.quarry;
 

@@ -18,13 +18,13 @@ Docs: `make docs`, then open `result/index.html`; the sources are in `docs/`. Ta
 quarry/
 ├── flake.nix          # lib, nixosModules.proxmox-vm, packages.quarry, templates
 ├── lib/               # Nix: data -> checks -> OpenTofu JSON
-│   ├── default.nix    #   evaluate, plan, config, seedImage
+│   ├── default.nix    #   bedrock.lib.mkTool (evaluate, plan, config, raw layer) and seedImage
 │   ├── schema.nix     #   the options (nodes, guests, retired); errors name the field
 │   ├── checks.nix     #   rules across guests (duplicate VMID, MAC, IP; unknown node)
 │   └── tofu.nix       #   guests -> bpg/proxmox resources
 ├── modules/           # NixOS side of a VM: qcow2 seed image, cloud-init, guest agent
-├── cmd/quarry/        # the CLI (Go, cobra): quarry plan | apply | move | adopt
-├── internal/plan/     # nix build, OpenTofu, and the guards
+├── cmd/quarry/        # the CLI (Go): bedrock's plan, apply and state, and quarry move, adopt
+├── internal/plan/     # quarry's hooks for bedrock's core: its guards, adoption and move checks
 ├── examples/          # the walkthrough flake template
 ├── testbed/           # the nested Proxmox cluster on vector
 ├── tests/             # fixtures + golden JSON (make test), e2e on the testbed (make e2e)
@@ -42,5 +42,6 @@ packages.x86_64-linux.proxmox = quarry.lib.config {
 };
 ```
 
-Then `quarry plan .#proxmox` and `quarry apply`. The walkthrough template has a whole example:
+Then `quarry plan .#proxmox` and `quarry apply`. The work folder (the plan, the state)
+is `${XDG_STATE_HOME:-$HOME/.local/state}/quarry`, or `$QUARRY_DIR`. The walkthrough template has a whole example:
 `nix flake init -t github:0mega24/quarry`.
