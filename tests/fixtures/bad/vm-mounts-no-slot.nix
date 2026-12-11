@@ -1,4 +1,4 @@
-# expect: guest vm-01: give each mount a slot when a VM has more than one (mounts."/a".slot = 1;), so a new mount never renumbers the others
+# expect: guest vm-01: mounts /data and /srv/data both use slot 1 on bus scsi
 {
   quarry = {
     nodes.pve-1 = { };

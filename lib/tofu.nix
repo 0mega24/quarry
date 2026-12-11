@@ -243,7 +243,7 @@ let
     }
     // (if g.kind == "lxc" then { container_id = g.vmid; } else { vm_id = g.vmid; });
 
-  # A VM's mounts with their slots; checks.nix makes sure a slot is set when there is more than one.
+  # A VM's mounts with their slots; a mount with no slot is in slot 1 (checks.nix refuses two in one slot).
   vmMounts =
     g: lib.mapAttrsToList (_: m: m // { slot = if m.slot == null then 1 else m.slot; }) g.mounts;
 

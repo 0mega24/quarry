@@ -15,8 +15,8 @@ A quarry VM has one root disk (`rootfs`) and one more disk for each entry in `mo
 Proxmox names a VM disk by its bus and a number, such as `scsi0` or `virtio1`. In quarry:
 
 - `bus` is `scsi` (the default), `virtio` or `sata`.
-- `slot` is the number. The root disk is always slot 0. A mount needs a slot when the VM has more
-  than one mount; a single mount is slot 1.
+- `slot` is the number. The root disk is always slot 0. A mount with no slot is slot 1, so give each
+  mount its own slot when the VM has more than one.
 - Each bus has a limit: sata 0-5, virtio 0-15, scsi 0-30.
 - Two disks cannot use the same bus and slot. Two disks can use the same slot on different buses
   (`virtio1` and `sata1`).
