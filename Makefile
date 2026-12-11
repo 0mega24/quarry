@@ -21,28 +21,32 @@ endif
 
 NIX_FILES = git ls-files -z '*.nix'
 
+# `make <verb> <noun>`, for example `make check format`: the noun is a word of its own, so target
+# names have no - or _. The noun alone does nothing.
+NOUNS = format e2e ha
+NOUN := $(firstword $(filter $(NOUNS),$(MAKECMDGOALS)))
+.PHONY: $(NOUNS)
+$(NOUNS): ; @:
+
 .PHONY: help
 help: ## Show the targets
-	@awk 'BEGIN {FS = ":.*##"} /^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z-]+:.*##/ {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*##"} /^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9\/]+:.*##/ {sub("/", " ", $$1); printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 ##@ Build
-.PHONY: build docs clean
+.PHONY: build clean
 build: ## Build the CLI (Go, with OpenTofu on its PATH)
 	nix build --no-link .#quarry
-
-docs: ## Build the docs site into result/ (open result/index.html)
-	nix build .#docs
 
 clean: ## Remove result links
 	rm -f result result-*
 
 ##@ Quality
-.PHONY: fmt fmt-check lint
+.PHONY: fmt lint
 fmt: ## Format Nix and Go files
 	$(NIX_FILES) | xargs -0r $(DEV) nixfmt
 	$(DEV) gofmt -w cmd internal
 
-fmt-check: ## Check Nix and Go format
+check/format: ## Check Nix and Go format
 	$(NIX_FILES) | xargs -0r $(DEV) nixfmt --check
 	test -z "$$($(DEV) gofmt -l cmd internal)"
 
@@ -52,13 +56,18 @@ lint: ## statix, deadnix, go vet
 	$(DEV) go vet ./...
 
 ##@ Tests
+# `make test` runs the tests without a cluster; `make test e2e` and `make test ha` need a test
+# cluster and its token (see tests/e2e).
 .PHONY: test
+ifeq ($(NOUN),)
 test: ## Go tests, fixture tests, golden files, tofu validate (no cluster)
 	$(DEV) go test ./...
 	$(DEV) tests/run.sh
+else
+test: test/$(NOUN)
+endif
 
-.PHONY: e2e
-e2e: ## End to end on the testbed (dev-02 only: needs 10.77.0.31:8006 and the testbed token)
+test/e2e: ## End to end on a test cluster
 	tests/e2e/lxc.sh
 	tests/e2e/vm.sh
 	tests/e2e/disks.sh
@@ -70,13 +79,17 @@ e2e: ## End to end on the testbed (dev-02 only: needs 10.77.0.31:8006 and the te
 	tests/e2e/foreign.sh
 	tests/e2e/adopt.sh
 
-.PHONY: e2e-ha
-e2e-ha: ## HA end to end: run on the laptop (powers a testbed node off and on through vector)
+test/ha: ## HA end to end: powers a test cluster node off and on
 	tests/e2e/ha-drive.sh
 
 ##@ Aggregate
 .PHONY: quick check
-quick: fmt-check ## No-build checks, seconds
+quick: check/format ## No-build checks, seconds
 
+# `make check` is the merge gate; `make check format` runs one part of it.
+ifeq ($(NOUN),)
 check: quick ## The merge gate
 	$(MAKE) -j3 --output-sync=target lint test build
+else
+check: check/$(NOUN)
+endif
