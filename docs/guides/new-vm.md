@@ -71,6 +71,8 @@ Other VM options (all VM only):
 | `cloudInit` | `true` | `false`: no cloud-init drive. The NICs have no `ip`, `gateway` or `sshKeys`; the guest sets its own. |
 | `balloonMiB` | `0` | The least memory the balloon leaves the guest. `0`: no balloon. `null`: keep what Proxmox has. |
 | `vga` | `null` (Proxmox: `std`) | The display, for example `"serial0"`. |
+| `rng` | `true` | A virtio-rng device fed from the node's `/dev/urandom`. A change needs a stop and start of the VM. |
+| `nics.*.queues` | `null` (one queue) | virtio-net queues: set the vCPU count on a router or a busy server, so all vCPUs handle packets. |
 
 ## 3. Plan and apply
 

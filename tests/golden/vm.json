@@ -91,7 +91,7 @@
             "mac_address": "02:00:00:00:02:02",
             "model": "virtio",
             "mtu": null,
-            "queues": null,
+            "queues": 4,
             "rate_limit": null,
             "trunks": null,
             "vlan_id": null
@@ -101,6 +101,9 @@
         "on_boot": true,
         "operating_system": {
           "type": "l26"
+        },
+        "rng": {
+          "source": "/dev/urandom"
         },
         "scsi_hardware": "virtio-scsi-single",
         "serial_device": [

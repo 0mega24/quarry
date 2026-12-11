@@ -435,6 +435,15 @@ let
         default = null;
         description = "MTU; null uses the bridge's.";
       };
+      queues = mkOption {
+        type = types.nullOr (types.ints.between 1 64);
+        default = null;
+        example = 2;
+        description = ''
+          VM only: virtio-net queues, so more than one vCPU handles the NIC's packets (a router or a
+          busy server: the vCPU count). Null: one queue.
+        '';
+      };
     };
   };
 
@@ -551,6 +560,11 @@ let
             VM only: the image runs qemu-guest-agent. Set false for an image without it, or the apply
             waits for the agent until it times out.
           '';
+        };
+        rng = mkOption {
+          type = types.bool;
+          default = true;
+          description = "VM only: a virtio-rng device fed from the node's /dev/urandom (entropy at boot).";
         };
         memoryMiB = mkOption {
           type = types.ints.positive;

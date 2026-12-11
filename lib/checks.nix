@@ -354,13 +354,17 @@ lib.concatMap (
         && (
           g.cpuType != null
           || !g.guestAgent
+          || !g.rng
           || g.cloudInitUser != "root"
           || !g.cloudInit
           || g.balloonMiB != 0
           || g.vga != null
         )
       )
-      "guest ${g.name}: cpuType, guestAgent, cloudInitUser, cloudInit, balloonMiB and vga are only for VMs"
+      "guest ${g.name}: cpuType, guestAgent, rng, cloudInitUser, cloudInit, balloonMiB and vga are only for VMs"
+  ++ lib.optional (
+    g.kind == "lxc" && lib.any (n: n.queues != null) g.nics
+  ) "guest ${g.name}: nic queues are only for VMs"
   # A container and cloud-init set the addresses; a VM without cloud-init sets its own.
   ++ lib.optionals (g.kind == "lxc" || g.cloudInit) (
     lib.concatLists (

@@ -1,4 +1,5 @@
-# One node, one NixOS VM from a qcow2 seed image, with a data disk and a static address.
+# One node, one NixOS VM from a qcow2 seed image, with a data disk, a static address and a
+# multiqueue NIC.
 {
   quarry = {
     nodes.pve-1 = { };
@@ -30,6 +31,7 @@
           mac = "02:00:00:00:02:02";
           ip = "10.99.0.22/24";
           gateway = "10.99.0.1";
+          queues = 4;
         }
       ];
       image = "/nix/store/00000000000000000000000000000000-nixos-disk-image/nixos.qcow2";
