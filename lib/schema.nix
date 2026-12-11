@@ -577,7 +577,7 @@ let
           description = ''
             VM only: the least memory the balloon device leaves the guest. 0: no balloon device.
             null: quarry leaves the balloon as Proxmox has it (an adopted VM with an unset balloon).
-            The provider writes the state's value with each memory change; see docs/known-issues.md.
+            The provider writes the state's value with each memory change.
           '';
         };
         swapMiB = mkOption {

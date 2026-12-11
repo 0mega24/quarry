@@ -46,7 +46,7 @@
         sshUser = "root";
         sshOpts = [
           "-J"
-          "quarry@10.77.0.31"
+          "quarry@192.0.2.1"
           "-o"
           "StrictHostKeyChecking=accept-new"
         ];

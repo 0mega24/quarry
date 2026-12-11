@@ -2,7 +2,7 @@
 # SSH keys from Proxmox cloud-init, with the QEMU guest agent and a serial console.
 #
 # An ext4 root comes from make-disk-image (nixpkgs disk-image.nix). It cannot make xfs or btrfs in a
-# partition table, so those come from the repart image builder (spec/decisions/0005).
+# partition table, so those come from the repart image builder.
 {
   config,
   lib,

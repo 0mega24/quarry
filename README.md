@@ -1,47 +1,126 @@
 # quarry
 
-Proxmox guests from Nix data. Each guest is described by a small data file (node, VMID, cores,
-memory, disks, network, mounts), next to the cluster's storage, networks, firewall, access and
-backups. quarry checks the data, turns it into an OpenTofu configuration for the bpg/proxmox
-provider, and shows a plan before any change. It seeds each guest from a NixOS image (container
-tarball or VM qcow2) and creates, moves, resizes and retires guests. It also adopts guests that
-exist already (`origin = "adopted"`, `quarry adopt`), also VMs made without cloud-init.
+Proxmox VE from Nix data, through an OpenTofu plan. You describe nodes, storage, networks, SDN,
+firewall, access, backups and guests (LXC containers and VMs) as Nix options. quarry checks the
+data, renders it as OpenTofu JSON for the [bpg/proxmox](https://github.com/bpg/terraform-provider-proxmox)
+provider (0.123), and applies only a plan you have seen. It seeds each guest from a NixOS image
+(container tarball or VM qcow2), and adopts guests that exist already.
 
-It does not configure what runs inside a guest. That is the NixOS config of the guest, deployed
-by deploy-rs from the consumer repo (0mega24/nixos).
+quarry manages the box, not what runs inside it: deploy the guest's NixOS config with your usual
+tool (`nixos-rebuild --target-host`, deploy-rs).
 
-Docs: `make docs`, then open `result/index.html`; the sources are in `docs/`. Tasks: `bd ready`.
+Built on [bedrock](https://github.com/0mega24/bedrock), like
+[slate](https://github.com/0mega24/slate) (Cloudflare) and
+[outcrop](https://github.com/0mega24/outcrop) (DigitalOcean).
 
-## Layout
-
-```
-quarry/
-├── flake.nix          # lib, nixosModules.proxmox-vm, packages.quarry, templates
-├── lib/               # Nix: data -> checks -> OpenTofu JSON
-│   ├── default.nix    #   bedrock.lib.mkTool (evaluate, plan, config, raw layer) and seedImage
-│   ├── schema.nix     #   the options (nodes, guests, retired); errors name the field
-│   ├── checks.nix     #   rules across guests (duplicate VMID, MAC, IP; unknown node)
-│   └── tofu.nix       #   guests -> bpg/proxmox resources
-├── modules/           # NixOS side of a VM: qcow2 seed image, cloud-init, guest agent
-├── cmd/quarry/        # the CLI (Go): bedrock's plan, apply and state, and quarry move, adopt
-├── internal/plan/     # quarry's hooks for bedrock's core: its guards, adoption and move checks
-├── examples/          # the walkthrough flake template
-├── testbed/           # the nested Proxmox cluster on vector
-├── tests/             # fixtures + golden JSON (make test), e2e on the testbed (make e2e)
-├── site/              # the docs site (Starlight); sync.mjs copies docs/ into it
-└── docs/, spec/       # design, known issues, decisions
-```
-
-## How a consumer repo uses it
+## Install
 
 ```nix
-inputs.quarry.url = "github:0mega24/quarry";
-packages.x86_64-linux.proxmox = quarry.lib.config {
-  inherit pkgs;
-  modules = [ ./cluster.nix { quarry.guests.web-01.image = quarry.lib.seedImage web-01; } ];
-};
+{
+  inputs.quarry.url = "github:0mega24/quarry";
+
+  outputs = { nixpkgs, quarry, ... }: let
+    system = "x86_64-linux";
+    pkgs = nixpkgs.legacyPackages.${system};
+  in {
+    # The configuration quarry plans: `quarry plan .#proxmox`.
+    packages.${system}.proxmox = quarry.lib.config {
+      inherit pkgs;
+      modules = [ ./cluster.nix ];
+    };
+    # VMs: the NixOS side of a quarry VM (qcow2 seed image, cloud-init, guest agent).
+    nixosConfigurations.vm-01 = nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [ quarry.nixosModules.proxmox-vm ./vm-01.nix ];
+    };
+  };
+}
 ```
 
-Then `quarry plan .#proxmox` and `quarry apply`. The work folder (the plan, the state)
-is `${XDG_STATE_HOME:-$HOME/.local/state}/quarry`, or `$QUARRY_DIR`. The walkthrough template has a whole example:
-`nix flake init -t github:0mega24/quarry`.
+The CLI is `packages.<system>.quarry` (OpenTofu with the provider is on its PATH). A complete
+example: `nix flake init -t github:0mega24/quarry`.
+
+## Example
+
+```nix
+{
+  quarry.nodes.pve-1 = { };
+  quarry.storage.local = {
+    type = "dir";
+    external = true; # made by Proxmox: quarry only names it
+    content = [ "images" "rootdir" "vztmpl" "import" ];
+  };
+
+  quarry.guests.web-01 = {
+    kind = "lxc";
+    node = "pve-1";
+    vmid = 301;
+    cores = 1;
+    memoryMiB = 1024;
+    rootfs = { storage = "local"; sizeGiB = 8; };
+    nics = [ { bridge = "vmbr0"; ip = "192.0.2.21/24"; gateway = "192.0.2.1"; } ];
+    image = quarry.lib.seedImage self.nixosConfigurations.web-01;
+  };
+}
+```
+
+An existing guest: `quarry adopt <node>/<vmid> [name]` prints its data with
+`origin = "adopted"`; the first plan for it shows no change.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `quarry plan .#proxmox` | Builds the configuration, plans, and saves the plan (exit 2: changes) |
+| `quarry apply` | Applies the saved plan only; refuses when the configuration changed |
+| `quarry move` | Makes the moves the last plan found (volumes, VM storage migrations) |
+| `quarry adopt NODE/VMID [NAME]` | Prints the data of a live guest as a Nix file |
+| `quarry state save FILE` / `restore FILE` | The state, encrypted with sops (sops from your PATH) |
+| `quarry state list\|show\|rm\|mv` | OpenTofu state commands in the work folder |
+
+The work folder (plan, state) is `${XDG_STATE_HOME:-$HOME/.local/state}/quarry`, or `$QUARRY_DIR`.
+
+## Raw layer
+
+Every resource and data source of the provider works without a quarry option:
+
+```nix
+quarry.resources.proxmox_virtual_environment_dns.pve-1 = { node_name = "pve-1"; domain = "example.com"; servers = [ "192.0.2.53" ]; };
+quarry.data.proxmox_virtual_environment_version.this = { };
+quarry.imports = [ { to = "proxmox_virtual_environment_dns.pve-1"; id = "pve-1"; } ];
+```
+
+A raw object with the same type and name as a typed one is an error.
+
+## Checks
+
+The token decides what quarry may change. The checks stop only what the API would refuse, so the
+error comes at evaluation and not halfway through an apply. Each error names the object, for
+example:
+
+- a node, storage, pool, group, ipset, vnet or SDN zone that the data does not have;
+- storage that is not on the guest's node, or that does not allow the content;
+- VM-only options (disk bus, cpuType, guestAgent, rng, cloudInit, NIC queues) on a container;
+- two mounts in the same slot; an ACL with both a user and a group.
+
+One exception: a duplicate VMID, MAC address or IP between guests is an error, though the API
+allows the last two. They are almost always a copy-paste mistake.
+
+## Token
+
+`PROXMOX_VE_ENDPOINT` and `PROXMOX_VE_API_TOKEN` (`user@realm!id=secret`), from the environment;
+`PROXMOX_VE_INSECURE=true` for a self-signed certificate. quarry reads no token from disk.
+`quarry adopt` and `quarry move` also use SSH to the node.
+
+## Develop
+
+| Command | What it does |
+|---|---|
+| `make check` | The merge gate: format, lint, tests, build |
+| `make test` | Go tests, fixtures, golden files, `tofu validate`; no cluster |
+| `make test e2e` / `make test ha` | End to end on a test cluster (see `tests/e2e`) |
+| `make fmt` / `make check format` | Format / check the format |
+
+## License
+
+Apache-2.0. Copyright 2026 Sean Lidy (0mega24/omega24). See [LICENSE](LICENSE).

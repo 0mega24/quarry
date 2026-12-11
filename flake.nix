@@ -72,12 +72,6 @@
         };
         default = self.packages.${system}.quarry;
 
-        # The docs site (Starlight): `nix build .#docs`, then open result/index.html.
-        docs = import ./site {
-          inherit pkgs;
-          inherit (nixpkgs) lib;
-        };
-
         # The guest image the end-to-end test deploys.
         e2e-lxc-image =
           (nixpkgs.lib.nixosSystem {
@@ -102,7 +96,6 @@
           pkgs.deadnix
           pkgs.jq
           pkgs.go
-          pkgs.nodejs
         ];
         # No C compiler here: with cgo on, Go links test binaries against a glibc the shell does
         # not bring, which a machine may not have.
