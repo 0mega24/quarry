@@ -3,9 +3,8 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
-    # The branch until bedrock is merged; then main.
     bedrock = {
-      url = "github:0mega24/bedrock/bedrock";
+      url = "github:0mega24/bedrock";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -67,7 +66,7 @@
                 ./internal
               ];
             };
-            vendorHash = "sha256-3MO/GTMZj9XoLInvp9Ua8uBpb4NE8x5lcvM9NfvGH7Y=";
+            vendorHash = "sha256-wzAhLNm+HVqo9Hw1gHzg1IU/DcgPPHiB79kfo3BAURI=";
             subPackages = [ "cmd/quarry" ];
           };
         };

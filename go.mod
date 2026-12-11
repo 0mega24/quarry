@@ -3,7 +3,7 @@ module github.com/0mega24/quarry
 go 1.25
 
 require (
-	github.com/0mega24/bedrock v0.0.0-20261211210035-9b1580044647
+	github.com/0mega24/bedrock v0.0.0-20261211211502-809a339cecb5
 	github.com/spf13/cobra v1.10.2
 )
 
