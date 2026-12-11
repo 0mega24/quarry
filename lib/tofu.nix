@@ -403,6 +403,7 @@ let
       # 0 is the provider's default: no balloon device.
       // lib.optionalAttrs (g.balloonMiB != null && g.balloonMiB != 0) { floating = g.balloonMiB; };
       agent.enabled = g.guestAgent;
+      rng = if g.rng then { source = "/dev/urandom"; } else null;
       operating_system.type = "l26";
       scsi_hardware = "virtio-scsi-single";
       serial_device = [ { device = "socket"; } ];
@@ -421,7 +422,7 @@ let
         disconnected = false;
         # The guest's rules apply only to NICs with the firewall flag.
         firewall = g.firewall != null;
-        queues = null;
+        inherit (n) queues;
         rate_limit = null;
         trunks = null;
         vlan_id = null;

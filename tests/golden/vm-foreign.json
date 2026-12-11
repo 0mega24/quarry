@@ -108,6 +108,9 @@
         "operating_system": {
           "type": "l26"
         },
+        "rng": {
+          "source": "/dev/urandom"
+        },
         "scsi_hardware": "virtio-scsi-single",
         "serial_device": [
           {
@@ -162,6 +165,9 @@
         "on_boot": true,
         "operating_system": {
           "type": "l26"
+        },
+        "rng": {
+          "source": "/dev/urandom"
         },
         "scsi_hardware": "virtio-scsi-single",
         "serial_device": [

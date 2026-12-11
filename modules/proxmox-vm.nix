@@ -62,6 +62,8 @@ in
     {
       image.format = "qcow2";
       boot.kernelParams = [ "console=ttyS0" ];
+      # The LTS kernel (nixpkgs' default, built and tested by Hydra); a host can still choose another.
+      boot.kernelPackages = lib.mkDefault pkgs.linuxPackages;
 
       services = {
         qemuGuest.enable = true;
