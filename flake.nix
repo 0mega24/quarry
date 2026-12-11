@@ -36,7 +36,10 @@
         }).config.system.build.image;
     in
     {
-      lib = import ./lib { inherit bedrock; inherit (nixpkgs) lib; };
+      lib = import ./lib {
+        inherit bedrock;
+        inherit (nixpkgs) lib;
+      };
       nixosModules.proxmox-vm = ./modules/proxmox-vm.nix;
 
       templates = {
