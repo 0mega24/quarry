@@ -1,0 +1,197 @@
+{
+  "locals": {
+    "quarry_renamed": {
+      "proxmox_haresource.ct-new": "ct-new",
+      "proxmox_haresource.ct-old": "ct-new",
+      "proxmox_harule.ct-new": "ct-new",
+      "proxmox_harule.ct-old": "ct-new",
+      "proxmox_pool_membership.ct-new": "ct-new",
+      "proxmox_pool_membership.ct-old": "ct-new",
+      "proxmox_replication.ct-new-pve-2": "ct-new",
+      "proxmox_replication.ct-old-pve-2": "ct-new",
+      "proxmox_virtual_environment_container.ct-new": "ct-new",
+      "proxmox_virtual_environment_container.ct-old": "ct-new",
+      "proxmox_virtual_environment_firewall_options.ct-new": "ct-new",
+      "proxmox_virtual_environment_firewall_options.ct-old": "ct-new",
+      "proxmox_virtual_environment_firewall_rules.ct-new": "ct-new",
+      "proxmox_virtual_environment_firewall_rules.ct-old": "ct-new"
+    },
+    "quarry_retired": []
+  },
+  "moved": [
+    {
+      "from": "proxmox_virtual_environment_container.ct-old",
+      "to": "proxmox_virtual_environment_container.ct-new"
+    },
+    {
+      "from": "proxmox_pool_membership.ct-old",
+      "to": "proxmox_pool_membership.ct-new"
+    },
+    {
+      "from": "proxmox_virtual_environment_firewall_options.ct-old",
+      "to": "proxmox_virtual_environment_firewall_options.ct-new"
+    },
+    {
+      "from": "proxmox_virtual_environment_firewall_rules.ct-old",
+      "to": "proxmox_virtual_environment_firewall_rules.ct-new"
+    },
+    {
+      "from": "proxmox_replication.ct-old-pve-2",
+      "to": "proxmox_replication.ct-new-pve-2"
+    },
+    {
+      "from": "proxmox_haresource.ct-old",
+      "to": "proxmox_haresource.ct-new"
+    },
+    {
+      "from": "proxmox_harule.ct-old",
+      "to": "proxmox_harule.ct-new"
+    }
+  ],
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_haresource": {
+      "ct-new": {
+        "depends_on": [
+          "proxmox_virtual_environment_container.ct-new"
+        ],
+        "resource_id": "ct:241",
+        "state": "started"
+      }
+    },
+    "proxmox_harule": {
+      "ct-new": {
+        "nodes": {
+          "pve-1": 1
+        },
+        "resources": [
+          "${proxmox_haresource.ct-new.resource_id}"
+        ],
+        "rule": "quarry-ct-old",
+        "strict": false,
+        "type": "node-affinity"
+      }
+    },
+    "proxmox_pool_membership": {
+      "ct-new": {
+        "depends_on": [
+          "proxmox_virtual_environment_container.ct-new"
+        ],
+        "pool_id": "${proxmox_virtual_environment_pool.web.id}",
+        "vm_id": 241
+      }
+    },
+    "proxmox_replication": {
+      "ct-new-pve-2": {
+        "depends_on": [
+          "proxmox_virtual_environment_container.ct-new"
+        ],
+        "id": "241-0",
+        "lifecycle": {
+          "ignore_changes": [
+            "target"
+          ]
+        },
+        "schedule": "*/15",
+        "target": "pve-2",
+        "type": "local"
+      }
+    },
+    "proxmox_virtual_environment_container": {
+      "ct-new": {
+        "cpu": {
+          "cores": 1
+        },
+        "disk": {
+          "datastore_id": "tank",
+          "size": 8
+        },
+        "features": {
+          "nesting": true
+        },
+        "initialization": {
+          "hostname": "ct-new",
+          "ip_config": [
+            {
+              "ipv4": {
+                "address": "dhcp"
+              }
+            }
+          ]
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "operating_system",
+            "node_name",
+            "initialization[0].user_account",
+            "console"
+          ],
+          "prevent_destroy": true
+        },
+        "memory": {
+          "dedicated": 512,
+          "swap": 0
+        },
+        "migrate": true,
+        "mount_point": [],
+        "network_interface": [
+          {
+            "bridge": "vmbr1",
+            "firewall": true,
+            "name": "eth0"
+          }
+        ],
+        "node_name": "pve-1",
+        "start_on_boot": true,
+        "started": true,
+        "tags": [],
+        "unprivileged": true,
+        "vm_id": 241
+      }
+    },
+    "proxmox_virtual_environment_firewall_options": {
+      "ct-new": {
+        "container_id": 241,
+        "depends_on": [
+          "proxmox_virtual_environment_container.ct-new"
+        ],
+        "enabled": true,
+        "input_policy": "DROP",
+        "node_name": "pve-1",
+        "output_policy": "ACCEPT"
+      }
+    },
+    "proxmox_virtual_environment_firewall_rules": {
+      "ct-new": {
+        "container_id": 241,
+        "depends_on": [
+          "proxmox_virtual_environment_container.ct-new"
+        ],
+        "node_name": "pve-1",
+        "rule": [
+          {
+            "action": "ACCEPT",
+            "dport": "22",
+            "proto": "tcp",
+            "type": "in"
+          }
+        ]
+      }
+    },
+    "proxmox_virtual_environment_pool": {
+      "web": {
+        "pool_id": "web"
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}

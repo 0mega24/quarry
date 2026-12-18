@@ -21,6 +21,29 @@ else
   echo "FAIL $f: want the warning and tests/golden/adopt-vm.json, got:"; tail -3 <<<"$got"; fails=$((fails + 1))
 fi
 
+# A renamed container moves in the state and updates in place (its hostname), with no replace. The
+# state is a minimal one of the container under its old name; the plan reads nothing from a cluster.
+if command -v tofu >/dev/null; then
+  work=$(mktemp -d)
+  jq '{terraform, provider, moved: [.moved[0]],
+      resource: {proxmox_virtual_environment_container: .resource.proxmox_virtual_environment_container}}
+    | del(.resource[][].depends_on)' tests/golden/rename-lxc.json >"$work/main.tf.json"
+  cp tests/rename/ct-old.tfstate "$work/terraform.tfstate"
+  got=$(PROXMOX_VE_ENDPOINT=https://127.0.0.1:1/ PROXMOX_VE_API_TOKEN='test@pam!test=0' bash -c "
+    tofu -chdir='$work' init -input=false >/dev/null &&
+    tofu -chdir='$work' plan -refresh=false -input=false -no-color -out=p >/dev/null &&
+    tofu -chdir='$work' show -json p" 2>&1 | tail -1 | jq -c '[.resource_changes[] | [.address, .previous_address] + .change.actions]' 2>&1 || true)
+  want='[["proxmox_virtual_environment_container.ct-new","proxmox_virtual_environment_container.ct-old","update"]]'
+  if [[ $got == "$want" ]]; then
+    echo "ok   renamed container plans as a move and an update in place"
+  else
+    echo "FAIL renamed container plan: want $want, got: $got"; fails=$((fails + 1))
+  fi
+  rm -rf "$work"
+else
+  echo "skip renamed container plan: no tofu (run in nix develop)"
+fi
+
 # A btrfs subvolume at or under /nix/store would hide the store the image puts in its parent.
 want="quarry.vm.btrfsSubvolumes: /nix/store must stay in the / or /nix subvolume"
 got=$(nix eval --raw --impure --expr "

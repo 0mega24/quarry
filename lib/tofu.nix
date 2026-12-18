@@ -99,8 +99,11 @@ let
     depends_on = [ (guestResource name g) ];
   };
 
+  # A renamed guest keeps its rule ID: a new ID replaces the rule, which quarry plan refuses then.
+  haRuleId = name: g: "quarry-${if g.renamedFrom != null then g.renamedFrom else name}";
+
   haRule = name: g: {
-    rule = "quarry-${name}";
+    rule = haRuleId name g;
     type = "node-affinity";
     resources = [ "\${proxmox_haresource.${name}.resource_id}" ];
     inherit (g.ha) nodes strict;
@@ -477,15 +480,51 @@ let
     )
     ++ lib.optionals (g.ha != null) (
       [ (to "proxmox_haresource" (haId g)) ]
-      ++ lib.optional (g.ha.nodes != { }) (to "proxmox_harule" "quarry-${name}")
+      ++ lib.optional (g.ha.nodes != { }) (to "proxmox_harule" (haRuleId name g))
     )
     ++ map (r: {
       to = "proxmox_replication.${r.name}";
       inherit (r.value) id;
     }) (replications name g);
 
+  # A renamed guest is in the state already, under its old name: it moves, it is not imported.
   imports = lib.concatLists (
-    lib.mapAttrsToList adoptImports (lib.filterAttrs (_: adopted) cfg.guests)
+    lib.mapAttrsToList adoptImports (
+      lib.filterAttrs (_: g: adopted g && g.renamedFrom == null) cfg.guests
+    )
+  );
+
+  # The address of each resource that is named after the guest, for its name in the data or its old one.
+  guestAddresses =
+    name: g:
+    [ (guestResource name g) ]
+    ++ lib.optional (!adopted g) "proxmox_virtual_environment_file.${templateName name}"
+    ++ lib.optional (g.pool != null) "proxmox_pool_membership.${name}"
+    ++ lib.optionals (g.firewall != null) (
+      [ "proxmox_virtual_environment_firewall_options.${name}" ]
+      ++ lib.optional (g.firewall.rules != [ ]) "proxmox_virtual_environment_firewall_rules.${name}"
+    )
+    ++ map (r: "proxmox_replication.${r.name}") (replications name g)
+    ++ lib.optionals (g.ha != null) (
+      [ "proxmox_haresource.${name}" ] ++ lib.optional (g.ha.nodes != { }) "proxmox_harule.${name}"
+    );
+
+  # Each address of a renamed guest, old and new, with the guest's name: quarry plan's guard.
+  renamedGuests = lib.filterAttrs (_: g: g.renamedFrom != null) cfg.guests;
+  moved = lib.concatLists (
+    lib.mapAttrsToList (
+      name: g:
+      lib.zipListsWith (from: to: { inherit from to; }) (guestAddresses g.renamedFrom g) (
+        guestAddresses name g
+      )
+    ) renamedGuests
+  );
+  renamedAddresses = lib.listToAttrs (
+    lib.concatLists (
+      lib.mapAttrsToList (
+        name: g: map (a: lib.nameValuePair a name) (guestAddresses g.renamedFrom g ++ guestAddresses name g)
+      ) renamedGuests
+    )
   );
   ofKind = kind: lib.filterAttrs (_: g: g.kind == kind) cfg.guests;
 
@@ -676,9 +715,14 @@ in
     version = "0.123.1";
   };
   provider.proxmox = { };
-  # Not used by OpenTofu: quarry plan reads it to allow these guests to be destroyed.
-  locals.quarry_retired = cfg.retired;
+  # Not used by OpenTofu: quarry plan reads these. quarry_retired: the guests it may destroy;
+  # quarry_renamed: the resources of renamed guests, which it must not destroy or replace.
+  locals = {
+    quarry_retired = cfg.retired;
+  }
+  // lib.optionalAttrs (renamedAddresses != { }) { quarry_renamed = renamedAddresses; };
 }
 # OpenTofu rejects an empty resource block, so it is left out when there is nothing to manage.
 // lib.optionalAttrs (resources != { }) { resource = resources; }
 // lib.optionalAttrs (imports != [ ]) { import = imports; }
+// lib.optionalAttrs (moved != [ ]) { inherit moved; }

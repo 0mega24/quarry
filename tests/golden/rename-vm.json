@@ -1,0 +1,191 @@
+{
+  "locals": {
+    "quarry_renamed": {
+      "proxmox_pool_membership.vm-new": "vm-new",
+      "proxmox_pool_membership.vm-old": "vm-new",
+      "proxmox_virtual_environment_file.tmpl-vm-new": "vm-new",
+      "proxmox_virtual_environment_file.tmpl-vm-old": "vm-new",
+      "proxmox_virtual_environment_firewall_options.vm-new": "vm-new",
+      "proxmox_virtual_environment_firewall_options.vm-old": "vm-new",
+      "proxmox_virtual_environment_firewall_rules.vm-new": "vm-new",
+      "proxmox_virtual_environment_firewall_rules.vm-old": "vm-new",
+      "proxmox_virtual_environment_vm.vm-new": "vm-new",
+      "proxmox_virtual_environment_vm.vm-old": "vm-new"
+    },
+    "quarry_retired": []
+  },
+  "moved": [
+    {
+      "from": "proxmox_virtual_environment_vm.vm-old",
+      "to": "proxmox_virtual_environment_vm.vm-new"
+    },
+    {
+      "from": "proxmox_virtual_environment_file.tmpl-vm-old",
+      "to": "proxmox_virtual_environment_file.tmpl-vm-new"
+    },
+    {
+      "from": "proxmox_pool_membership.vm-old",
+      "to": "proxmox_pool_membership.vm-new"
+    },
+    {
+      "from": "proxmox_virtual_environment_firewall_options.vm-old",
+      "to": "proxmox_virtual_environment_firewall_options.vm-new"
+    },
+    {
+      "from": "proxmox_virtual_environment_firewall_rules.vm-old",
+      "to": "proxmox_virtual_environment_firewall_rules.vm-new"
+    }
+  ],
+  "provider": {
+    "proxmox": {}
+  },
+  "resource": {
+    "proxmox_pool_membership": {
+      "vm-new": {
+        "depends_on": [
+          "proxmox_virtual_environment_vm.vm-new"
+        ],
+        "pool_id": "${proxmox_virtual_environment_pool.web.id}",
+        "vm_id": 202
+      }
+    },
+    "proxmox_virtual_environment_file": {
+      "tmpl-vm-new": {
+        "content_type": "import",
+        "datastore_id": "local",
+        "lifecycle": {
+          "ignore_changes": [
+            "source_file"
+          ]
+        },
+        "node_name": "pve-1",
+        "source_file": {
+          "file_name": "quarry-vm-new-nixos.qcow2",
+          "path": "/nix/store/00000000000000000000000000000000-nixos-disk-image/nixos.qcow2"
+        }
+      }
+    },
+    "proxmox_virtual_environment_firewall_options": {
+      "vm-new": {
+        "depends_on": [
+          "proxmox_virtual_environment_vm.vm-new"
+        ],
+        "enabled": true,
+        "input_policy": "DROP",
+        "node_name": "pve-1",
+        "output_policy": "ACCEPT",
+        "vm_id": 202
+      }
+    },
+    "proxmox_virtual_environment_firewall_rules": {
+      "vm-new": {
+        "depends_on": [
+          "proxmox_virtual_environment_vm.vm-new"
+        ],
+        "node_name": "pve-1",
+        "rule": [
+          {
+            "action": "ACCEPT",
+            "dport": "22",
+            "proto": "tcp",
+            "type": "in"
+          }
+        ],
+        "vm_id": 202
+      }
+    },
+    "proxmox_virtual_environment_pool": {
+      "web": {
+        "pool_id": "web"
+      }
+    },
+    "proxmox_virtual_environment_vm": {
+      "vm-new": {
+        "agent": {
+          "enabled": true
+        },
+        "bios": "ovmf",
+        "cpu": {
+          "cores": 1
+        },
+        "disk": [
+          {
+            "datastore_id": "local",
+            "discard": "on",
+            "import_from": "${proxmox_virtual_environment_file.tmpl-vm-new.id}",
+            "interface": "scsi0",
+            "iothread": true,
+            "size": 8
+          }
+        ],
+        "efi_disk": {
+          "datastore_id": "local",
+          "type": "4m"
+        },
+        "initialization": {
+          "datastore_id": "local",
+          "ip_config": [
+            {
+              "ipv4": {
+                "address": "10.99.0.22/24",
+                "gateway": "10.99.0.1"
+              }
+            }
+          ]
+        },
+        "lifecycle": {
+          "ignore_changes": [
+            "disk[0].import_from"
+          ],
+          "prevent_destroy": true
+        },
+        "machine": "q35",
+        "memory": {
+          "dedicated": 512
+        },
+        "migrate": true,
+        "name": "vm-new",
+        "network_device": [
+          {
+            "bridge": "vmbr1",
+            "disconnected": false,
+            "enabled": null,
+            "firewall": true,
+            "mac_address": "02:00:00:00:02:02",
+            "model": "virtio",
+            "mtu": null,
+            "queues": null,
+            "rate_limit": null,
+            "trunks": null,
+            "vlan_id": null
+          }
+        ],
+        "node_name": "pve-1",
+        "on_boot": true,
+        "operating_system": {
+          "type": "l26"
+        },
+        "rng": {
+          "source": "/dev/urandom"
+        },
+        "scsi_hardware": "virtio-scsi-single",
+        "serial_device": [
+          {
+            "device": "socket"
+          }
+        ],
+        "started": true,
+        "tags": [],
+        "vm_id": 202
+      }
+    }
+  },
+  "terraform": {
+    "required_providers": {
+      "proxmox": {
+        "source": "registry.opentofu.org/bpg/proxmox",
+        "version": "0.123.1"
+      }
+    }
+  }
+}
