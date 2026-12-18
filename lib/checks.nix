@@ -374,6 +374,13 @@ lib.concatMap (
     lib.optional (!st.external && lib.any (f: st.${f} == null) requiredFields.${st.type})
       "storage ${st.id}: type ${st.type} needs ${lib.concatStringsSep " and " requiredFields.${st.type}}"
 ) storages
+++ lib.concatMap (
+  g:
+  lib.optional (g.renamedFrom == g.name) "guest ${g.name}: renamedFrom ${g.name} is its own name"
+  ++ lib.optional (
+    g.renamedFrom != g.name && cfg.guests ? ${g.renamedFrom}
+  ) "guest ${g.name}: renamedFrom ${g.renamedFrom} is the name of another guest"
+) (lib.filter (g: g.renamedFrom != null) guests)
 ++ duplicates "vmid" (g: [ (toString g.vmid) ])
 ++ duplicates "MAC" (g: lib.concatMap (n: lib.optional (n.mac != null) n.mac) g.nics)
 ++ duplicates "address" (g: lib.concatMap staticAddress g.nics)

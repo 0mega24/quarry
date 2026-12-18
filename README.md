@@ -67,6 +67,11 @@ example: `nix flake init -t github:0mega24/quarry`.
 An existing guest: `quarry adopt <node>/<vmid> [name]` prints its data with
 `origin = "adopted"`; the first plan for it shows no change.
 
+A rename: give the guest its new name and `renamedFrom = "<old name>"`. quarry moves the guest and
+each object named after it in the state, so the plan updates them in place (the Proxmox name, a
+container's hostname), and `quarry plan` refuses a plan that would destroy or replace any of them.
+Remove `renamedFrom` once a plan with it shows no change.
+
 ## Commands
 
 | Command | What it does |

@@ -58,6 +58,20 @@ func refusedDeletes(changes []resourceChange, retired []string) []string {
 	return names
 }
 
+// renamedDeletes names the renamed guests whose resources the plan deletes or replaces. renamed maps
+// each address of a renamed guest, old and new, to the guest (locals.quarry_renamed). A rename must
+// move every resource; a delete means a moved block is missing or a value forces a new resource.
+func renamedDeletes(changes []resourceChange, renamed map[string]string) []string {
+	var names []string
+	for _, c := range changes {
+		name, ok := renamed[c.Type+"."+c.Name]
+		if ok && slices.Contains(c.Change.Actions, "delete") && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // takenVMIDs lists the VMIDs of new guests (not replacements) that are already in use. The provider
 // takes over an existing guest when it is asked to create one with the same VMID.
 func takenVMIDs(changes []resourceChange, used map[int]liveGuest) []int {
@@ -508,7 +522,7 @@ func keysNotApplied(imports []importBlock, resources map[string]map[string]json.
 }
 
 // Guard is the Guard hook: it refuses a saved plan (shown is `tofu show -json` of it) that deletes
-// a guest not in quarry.retired, updates adopted guests in import noise only, detaches a VM disk,
+// or replaces a resource of a renamed guest, deletes a guest not in quarry.retired, updates adopted guests in import noise only, detaches a VM disk,
 // changes node networks and guests together, or creates a guest whose VMID is in use. The core
 // has refused imports that also change what they import before this runs.
 func Guard(ctx context.Context, _ *tool.Work, config []byte, shown []byte) error {
@@ -520,12 +534,17 @@ func Guard(ctx context.Context, _ *tool.Work, config []byte, shown []byte) error
 	}
 	var cfg struct {
 		Locals struct {
-			Retired []string `json:"quarry_retired"`
+			Retired []string          `json:"quarry_retired"`
+			Renamed map[string]string `json:"quarry_renamed"`
 		} `json:"locals"`
 		Import []importBlock `json:"import"`
 	}
 	if err := json.Unmarshal(config, &cfg); err != nil {
 		return fmt.Errorf("read %s: %w", tool.ConfigFile, err)
+	}
+	if names := renamedDeletes(saved.ResourceChanges, cfg.Locals.Renamed); len(names) > 0 {
+		return fmt.Errorf("refusing to destroy or replace resources of renamed guests: %s; "+
+			"each must move to its new name (renamedFrom) and update in place", strings.Join(names, " "))
 	}
 	if names := refusedDeletes(saved.ResourceChanges, cfg.Locals.Retired); len(names) > 0 {
 		return fmt.Errorf("refusing to destroy guests not in quarry.retired: %s", strings.Join(names, " "))

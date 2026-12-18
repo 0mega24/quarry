@@ -432,3 +432,26 @@ func TestKeysNotApplied(t *testing.T) {
 		t.Errorf("keysNotApplied() = %q, want [a]", got)
 	}
 }
+
+func TestRenamedDeletes(t *testing.T) {
+	const fw = "proxmox_virtual_environment_firewall_rules"
+	renamed := map[string]string{ct + ".a": "a", ct + ".old": "a", fw + ".a": "a", fw + ".old": "a"}
+	tests := []struct {
+		name    string
+		changes []resourceChange
+		want    []string
+	}{
+		{"moved in place", []resourceChange{change(ct, "a", 1, "update"), change(fw, "a", 0, "no-op")}, nil},
+		{"guest replaced", []resourceChange{change(ct, "a", 1, "delete", "create")}, []string{"a"}},
+		{"old address deleted", []resourceChange{change(fw, "old", 0, "delete"), change(fw, "a", 0, "create")}, []string{"a"}},
+		{"named once", []resourceChange{change(ct, "old", 1, "delete"), change(fw, "old", 0, "delete")}, []string{"a"}},
+		{"other guests are not renamed", []resourceChange{change(ct, "b", 1, "delete")}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := renamedDeletes(tt.changes, renamed); !slices.Equal(got, tt.want) {
+				t.Errorf("renamedDeletes() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

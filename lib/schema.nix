@@ -527,6 +527,16 @@ let
             exist as the data says. `quarry adopt` writes such data from the live guest.
           '';
         };
+        renamedFrom = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = ''
+            The guest's old name, while a rename is applied. quarry moves the guest and each object
+            named after it (seed file, pool, firewall, HA, replication) in the state from the old name
+            to the new one, so the plan updates them in place, and quarry plan refuses a plan that
+            would destroy or replace any of them. Remove it once a plan with it shows no change.
+          '';
+        };
         kind = mkOption {
           type = types.enum [
             "lxc"
